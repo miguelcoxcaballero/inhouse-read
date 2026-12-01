@@ -1693,11 +1693,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // casting a ray does not need to shade and read back the whole room.
     // A compositor inspection does need its native matrices restored first.
     if (inspectionSnapshotVisible) { drawNow(); }
-    const bounds = canvas.getBoundingClientRect();
-    const stageTop = bounds.top === frameLayout.canvas?.top && scroller.scrollTop === frameLayout.scrollTop
-      ? frameLayout.stage.top : stage.getBoundingClientRect().top;
-    camera.position.y = -sceneView.scrollOf(bounds.top, stageTop);
     camera.updateMatrixWorld();
+    const bounds = canvas.getBoundingClientRect();
     rayPointer.set((clientX - bounds.left) / sceneWidth * 2 - 1, 1 - (clientY - bounds.top) / sceneView.viewportHeight * 2);
     raycaster.setFromCamera(rayPointer, camera);
     return raycaster;
@@ -2112,6 +2109,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // Driver compilation or a slow frame must not consume the entire camera
     // move without painting its intermediate poses. Match the bounded clock
     // already used by the insertion and trash animations.
+    if (begun & 1) scroller.scrollTop = sceneView.turnScroll;
     const zoom = updateTransform();
     // Expanding/shrinking the stage can change the browser's maximum scroll
     // during a turn. Apply the same frame's pan after committing its height.

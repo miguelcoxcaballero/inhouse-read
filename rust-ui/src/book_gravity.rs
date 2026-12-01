@@ -41,9 +41,9 @@ fn release_direction(direction:f32,motion:f32,moved:f64,now:f64)->f32{
 }
 // Hardware event timestamps, independent of a delayed render or a queued GPU
 // frame. Direct solver clients still use the frame-sampled fallback below.
-struct ReleaseInput{pointer:f64,last:f64,moved:f64,motion:f32,stroke:f32,direction:f32,released:Option<f32>}
+struct ReleaseInput{pointer:f64,last:f64,moved:f64,motion:f32,stroke:f32,direction:f32,released:Option<f32>,samples:u8}
 impl ReleaseInput{
- fn new(x:f64,at:f64)->Self{Self{pointer:x,last:at,moved:f64::NEG_INFINITY,motion:0.0,stroke:0.0,direction:0.0,released:None}}
+ fn new(x:f64,at:f64)->Self{Self{pointer:x,last:at,moved:f64::NEG_INFINITY,motion:0.0,stroke:0.0,direction:0.0,released:None,samples:0}}
  fn update(&mut self,x:f64,at:f64,scale:f64){
   let dt=((at-self.last)/1000.0).clamp(1.0/240.0,0.1);let dx=(x-self.pointer)/scale;
   if dx.abs()>0.00001{
@@ -336,6 +336,7 @@ impl RustBookGravity{
   let Some(input)=&mut b.input else{return;};
   if input.released.is_some(){return;}
   input.update(x,at,b.base[3]);
+  if phase==1{input.samples=input.samples.saturating_add(1);}
   if phase==2{input.released=Some(release_direction(input.direction,input.motion,input.moved,at));}
   else if phase==3{input.released=Some(0.0);}
  }
@@ -644,7 +645,11 @@ impl RustBookGravity {
   let mut elapsed=self.last.map_or(1.0/60.0,|t|((now-t)/1000.0).clamp(0.0,1.0));self.last=Some(now);
   if !was_active&&(changed||!disturbed.is_empty()){self.carry=0.0;elapsed=elapsed.min(1.0/60.0);}
   self.carry=(self.carry+elapsed).min(1.0);
-  let interactive=live_frame&&(any_held||scene.moving()||scene.turning()||scene.reordering());
+  // A continuous drag can receive another sample before the solver catches
+  // up. A single move, including precise placement near a resting object,
+  // retains its full contact history.
+  let interactive=live_frame&&(scene.moving()||scene.turning()||self.books.values().any(|book|
+   book.held&&book.input.as_ref().is_some_and(|input|input.samples>1&&input.released.is_none())));
   let budget=if interactive{LIVE_STEPS}else{
    let active_count=self.books.values().filter(|b|self.world.bodies[b.handle].is_dynamic()&&!self.world.bodies[b.handle].is_sleeping()).count().max(1);
    (1200/active_count).clamp(6,120)

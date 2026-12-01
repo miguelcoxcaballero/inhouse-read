@@ -1,5 +1,10 @@
 # inhouse read
 
+## 1.8.18 — Colocación precisa en la estantería
+
+El límite de recuperación de la física se aplica a los arrastres continuos
+y los giros. Los movimientos puntuales conservan todos sus contactos.
+
 ## 1.8.17 — Arrastre fluido y caída estable
 
 La física prioriza el gesto mientras se mueve la estantería y recupera su
