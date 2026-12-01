@@ -250,7 +250,7 @@ async function pinchStartingOnBook(page, scene) {
           (async () => {
             const firstFrame = state();
             dispatch('pointerdown', secondId, secondX, point.y);
-            const began = state(), samples = [], scale = 1.02, pan = 2;
+            const began = state(), samples = [], scale = .98, pan = 2;
             for (let frame = 1; frame <= 10; frame++) {
               const progress = frame / 10, ratio = 1 + (scale - 1) * progress;
               dispatch('pointermove', firstId, centerX + (point.x - centerX) * ratio + pan * progress, point.y);
@@ -277,7 +277,7 @@ async function pinchStartingOnBook(page, scene) {
   expect(motion.gpuFrames, 'press cancellation must not force a full 3D repaint per finger frame').toBeLessThanOrEqual(3);
   expect(motion.compositorFrames).toBeGreaterThanOrEqual(8);
   expect(motion.samples.filter(sample => sample.cache === 'true').length).toBeGreaterThanOrEqual(8);
-  expect(motion.moving.zoom).toBeCloseTo(motion.firstFrame.zoom * 1.02, 3);
+  expect(motion.moving.zoom).toBeCloseTo(motion.firstFrame.zoom * .98, 3);
   await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
   await page.evaluate(({ secondId, end }) => {
     document.querySelector('.ihr-bookshelf__scroll').dispatchEvent(new PointerEvent('pointerup', {
@@ -310,9 +310,9 @@ test('isometric finger motion reuses its image, restores sharp books and keeps r
       .map(node => [node.dataset.bookId, node]));
   });
 
-  await gesture(page, { frames:4, scale:1.8 });
+  await gesture(page, { frames:4, scale:2.4 });
   await quietShelf(scene);
-  const motion = await gesture(page, { frames:20, scale:4 / 3, panX:44, panY:12, monitor:true });
+  const motion = await gesture(page, { frames:20, scale:1, panX:44, panY:12, monitor:true });
   const gpuFrames = motion.moving.renders - motion.before.renders;
   const compositorFrames = motion.moving.compositor - motion.before.compositor;
   expect(motion.samples.length).toBe(20);

@@ -1,5 +1,11 @@
 # inhouse read
 
+## 1.8.15 — Estantería a resolución de pantalla
+
+La estantería 3D del móvil mantiene la densidad de la pantalla en reposo y
+durante los giros, arrastres y zoom. Los gestos reutilizan un fotograma
+solo cuando conserva suficientes píxeles para la vista actual.
+
 ## 1.8.14 — Estantería más nítida y gestos más fluidos
 
 La estantería aprovecha hasta 2,5 píxeles físicos por píxel CSS en reposo.

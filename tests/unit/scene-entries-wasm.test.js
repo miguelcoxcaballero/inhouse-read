@@ -315,7 +315,7 @@ describe('compiled scene plans against the frozen JavaScript', () => {
     const sizes = new Float64Array(6), capture = new Float64Array(4)
     try {
       scene.sizeViewport(783, 844, 3, sizes, true)
-      expect([...sizes]).toEqual([783, 2.5, 2.5, 783, 975, 1958])
+      expect([...sizes]).toEqual([783, 3, 3, 783, 1170, 2349])
       scene.paintPlan(1, sizes[1], 0, 0, capture, true)
       expect([...capture.subarray(0, 3)]).toEqual([64, 518, 911])
       scene.sizeViewport(783, 844, 2, sizes, true)
@@ -323,7 +323,7 @@ describe('compiled scene plans against the frozen JavaScript', () => {
     } finally { scene.free() }
   })
 
-  it('draws a moving room inside the buffer it has, on exact pixels, at a lower ratio on a phone', () => {
+  it('reuses the existing framebuffer for movement at its original density', () => {
     const plan = (width, clientHeight, ratio, buffer, furnitureWidth = width) => {
       const scene = new rustShelf.RustScene(furnitureWidth, 700, width, 150, true, true, 0), sizes = new Float64Array(6), out = new Float64Array(8)
       try {
@@ -333,15 +333,13 @@ describe('compiled scene plans against the frozen JavaScript', () => {
         return { ok, out:[...out], height:sizes[0] }
       } finally { scene.free() }
     }
-    // A phone's overscanned settled buffer (390+2*128 by 783+2*128 at 1.5): the frame is drawn at 1 in its
-    // bottom-left corner and replayed (scaled up) into the whole buffer.
-    const phone = plan(390, 783, 1.5, [646, 1039])
+    const phone = plan(390, 783, 3, [518, 911])
     expect(phone.ok).toBe(true)
-    expect(phone.out).toEqual([1, 0, 0, 260, 522, 0, 0, 1])
-    // Two cabinets can be wider than 600 CSS px in a 390 px viewport.
+    expect(phone.out).toEqual([3, 0, 128, 390, 783, 0, 384, 0])
+    // Two cabinets can be wider than the viewport. Only the visible area needs drawing.
     const multiCabinet = plan(390, 783, 2, [646, 1039], 810)
     expect(multiCabinet.ok).toBe(true)
-    expect(multiCabinet.out).toEqual([1, 0, 0, 195, 391.5, 0, 0, 1])
+    expect(multiCabinet.out).toEqual([2, 0, 256, 390, 783, 0, 512, 0])
     // A wide screen keeps its ratio, drawn straight into the buffer's top-left corner, with no replay.
     const wide = plan(800, 700, 2, [800 + 256, 700 + 256])
     expect(wide.ok).toBe(true)

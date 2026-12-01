@@ -352,13 +352,13 @@ impl RustScene{
 
  /// How the canvas is sized: `[viewport height, ratio, base ratio, the height the pixel origin is searched for]`.
  #[wasm_bindgen(js_name=sizeViewport)]
- pub fn size_viewport(&mut self,client_height:f64,inner_height:f64,device_ratio:f64,out:&mut [f64],sharp_native:Option<bool>){
+ pub fn size_viewport(&mut self,client_height:f64,inner_height:f64,device_ratio:f64,out:&mut [f64],screen_density:Option<bool>){
   let available=if self.edge_to_edge&&self.progress==1.0{self.fit_height}else{or(client_height,inner_height)};
   self.viewport_height=jmax(1.0,jmin(available,inner_height).ceil());
-  let base_cap=if sharp_native==Some(true)&&self.scene_width<600.0{2.5}else if self.width<600.0{1.5}else{2.0};
+  let base_cap=if self.width<600.0{1.5}else{2.0};
   let cap=if self.zoom>1.001&&self.isometric{2.5}else{base_cap};
-  let ratio=jmin(or(device_ratio,1.0),cap);
-  let base=jmin(or(device_ratio,1.0),base_cap);
+  let dpr=or(device_ratio,1.0);
+  let (ratio,base)=if screen_density==Some(true){(dpr,dpr)}else{(jmin(dpr,cap),jmin(dpr,base_cap))};
   // The framebuffer in device pixels follows (`framePixels` at this ratio), for a host that asks for six.
   let values=[self.viewport_height,ratio,base,jmin(or(client_height,inner_height),inner_height).ceil(),
    (self.scene_width*ratio).ceil(),(self.viewport_height*ratio).ceil()];

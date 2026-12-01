@@ -91,7 +91,10 @@ test('a finger flick coasts and a fresh touch stops it without losing the fitted
   await expect(canvas).toHaveAttribute('data-inspection-zoom','1.0000');
 });
 
-test('a zoom with an invalidated room uses the moving resolution and restores the sharp frame on release',async ({page})=>{
+test.describe('high density mobile display',()=>{
+test.use({deviceScaleFactor:3});
+
+test('zoom-in draws screen-density pixels during the gesture and after release',async ({page})=>{
   test.setTimeout(60_000);
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.addInitScript(()=>{
@@ -111,7 +114,7 @@ test('a zoom with an invalidated room uses the moving resolution and restores th
   const scene=page.locator('.ihr-bookshelf-scene');
   await expect(scene).toHaveAttribute('data-native-room-presentation','true');
   await expect(scene).toHaveAttribute('data-animating','false');
-  await expect(scene).toHaveAttribute('data-pixel-ratio','2');
+  await expect(scene).toHaveAttribute('data-pixel-ratio','3');
 
   const samples=await scene.evaluate(async canvas=>{
     const scroller=canvas.closest('.ihr-bookshelf__scroll'), bounds=canvas.getBoundingClientRect();
@@ -120,12 +123,17 @@ test('a zoom with an invalidated room uses the moving resolution and restores th
       bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,clientX:x+offset,clientY:y
     }));
     const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const density=()=>{
+      const room=document.querySelector('.ihr-bookshelf-native-room-canvas');
+      const bounds=room.getBoundingClientRect();
+      return Math.min(room.width/bounds.width,room.height/bounds.height);
+    };
+    const fitted=density();
     event('pointerdown',1,-50);event('pointerdown',2,50);
     const beforeCached=window.roomReplays;
     event('pointermove',1,-55);event('pointermove',2,55);
     await frame();
-    const cached={replay:window.roomReplays-beforeCached,
-      transformed:document.querySelector('.ihr-bookshelf-native-room-canvas')?.style.transform.startsWith('matrix(')};
+    const first={replay:window.roomReplays-beforeCached,density:density(),cached:canvas.dataset.inspectionCacheActive==='true'};
     // Theme changes invalidate the saved pixels while the contacts remain down.
     const samples=[];
     for(let i=0;i<3;i++){
@@ -133,24 +141,54 @@ test('a zoom with an invalidated room uses the moving resolution and restores th
       document.documentElement.dataset.theme=i%2?'light':'dark';
       event('pointermove',1,-80-i*10);event('pointermove',2,80+i*10);
       await frame();
-      const room=document.querySelector('.ihr-bookshelf-native-room-canvas');
       samples.push({ratio:canvas.dataset.movingPaint,moving:canvas.dataset.inspectionMoving,
-        replay:window.roomReplays-before,cropped:parseFloat(room?.style.top)<0});
+        replay:window.roomReplays-before,density:density()});
     }
     const exported=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
     const painted=exported.some((channel,index)=>index%4===3&&channel>0);
-    const restored=document.querySelector('.ihr-bookshelf-native-room-canvas')?.width===bounds.width;
+    const restored=density();
     event('pointerup',1,-100);event('pointerup',2,100);
-    return {cached,samples,painted,restored};
+    return {fitted,first,samples,painted,restored};
   });
-  expect(samples.cached).toEqual({replay:0,transformed:true});
-  const movingFrames=samples.samples.filter(sample=>sample.ratio==='1'&&sample.moving==='true');
-  expect(movingFrames.length).toBeGreaterThanOrEqual(2);
-  expect(movingFrames.every(sample=>sample.replay===0&&sample.cropped)).toBe(true);
-  expect(samples.painted && samples.restored).toBe(true);
+  expect(samples.fitted).toBeGreaterThanOrEqual(3);
+  expect(samples.first).toMatchObject({replay:0,cached:false});
+  expect(samples.first.density).toBeGreaterThanOrEqual(3);
+  expect(samples.samples.filter(sample=>sample.ratio==='3'&&sample.replay===0).length).toBeGreaterThanOrEqual(2);
+  expect(samples.samples.every(sample=>sample.moving==='true'&&sample.density>=3)).toBe(true);
+  expect(samples.painted).toBe(true);
+  expect(samples.restored).toBeGreaterThanOrEqual(3);
   await expect(scene).toHaveAttribute('data-inspection-moving','false');
   await expect(scene).toHaveAttribute('data-inspection-zoom','2.0000');
   await expect(scene).toHaveAttribute('data-native-room-presentation','true');
-  await expect(scene).toHaveAttribute('data-pixel-ratio','2');
-  await expect(scene).not.toHaveAttribute('data-moving-paint','1');
+  await expect(scene).toHaveAttribute('data-pixel-ratio','3');
+  await expect(scene).not.toHaveAttribute('data-moving-paint','3');
+});
+
+test('keeps screen-density pixels through the animated shelf turn',async ({page})=>{
+  test.setTimeout(60_000);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.addInitScript(()=>{
+    localStorage.setItem('inhouse-read-shelf-type','baggebo');
+    localStorage.setItem('inhouse-read-shelf-view','spine');
+    localStorage.setItem('inhouse-read-shelf-plants','[]');
+  });
+  await page.goto('/');
+  const scene=page.locator('.ihr-bookshelf-scene');
+  await expect(scene).toHaveAttribute('data-native-room-presentation','true');
+  await scene.evaluate(canvas=>{
+    window.turnSamples=[];
+    new MutationObserver(()=>{
+      const room=document.querySelector('.ihr-bookshelf-native-room-canvas');
+      const rect=room?.getBoundingClientRect();
+      window.turnSamples.push({moving:canvas.dataset.animating==='true',
+        density:rect?.width&&rect?.height?Math.min(room.width/rect.width,room.height/rect.height):0});
+    }).observe(canvas,{attributes:true,attributeFilter:['data-render-count']});
+  });
+  await switchShelfView(page,'isometric');
+  await expect(scene).toHaveAttribute('data-view-progress','1',{timeout:30_000});
+  await expect(scene).toHaveAttribute('data-animating','false');
+  const samples=await page.evaluate(()=>window.turnSamples);
+  expect(samples.filter(sample=>sample.moving).length).toBeGreaterThan(1);
+  expect(samples.every(sample=>sample.density>=3)).toBe(true);
+});
 });
