@@ -96,7 +96,7 @@ test('el regreso nativo alineado a 390x845 conserva el framebuffer y entrega el 
   await test.info().attach('aligned-room-precondition', { body:JSON.stringify(alignedRoom), contentType:'application/json' })
   expect(alignedRoom.nativeCount).toBe(1)
   expect(alignedRoom.logical).toEqual([390,784])
-  expect(alignedRoom.ratio).toBe(1.5)
+  expect(alignedRoom.ratio).toBe(2)
   expect([...alignedRoom.logical,...alignedRoom.placement].every(value => Number.isInteger(value * alignedRoom.ratio))).toBe(true)
   expect(alignedRoom.physical).toEqual(alignedRoom.logical.map(value => value * alignedRoom.ratio))
   const spine = page.locator(`.ihr-spine[data-book-id="${BOOK_ID}"]`)

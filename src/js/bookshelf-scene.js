@@ -467,7 +467,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   const nativeFrameCache = createNativeFramebufferCache(renderer,{onRestored:()=>{
     invalidate(true,false,'context-restored');flushScene({force:true});
   }});
-  const nativeRoomSlot = {}, nativeFineSlots = [{}, {}], nativeComposedRoomSlot = {};
+  const nativeRoomSlot = {}, nativeFineSlots = [{}, {}];
   let nativeFineSlotIndex = 0, nativeFineFrame = null;
   let nativeRoomDisplay = null, nativeBaseFrame = null, nativeBaseMargin = 0;
   const completedLegacyInsertionLeases = new Set();
@@ -483,6 +483,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       if (!nativeFrameCache.validFrame(nativeBaseFrame)) return;
       try {
         nativeFrameCache.repaint(nativeBaseFrame);
+        if (nativeRoomDisplay?.moving) {
+          rawContext.clearRect(0,0,canvas.width,canvas.height);
+          rawContext.drawImage(renderer.domElement,0,0,canvas.width,canvas.height);
+          return;
+        }
         // The room's public export from the GL canvas (rust-ui/src/scene_room.rs).
         rust.scene_native_room_export(rawContext,canvas,renderer.domElement,nativeBaseFrame,nativeBaseMargin);
       } finally { if (nativeRoomLease.isOwner()) repaintNativeRoom(); }
@@ -533,7 +538,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if(!nativeFrameCache?.releaseUnusedSlots)return;
     // Identity, not descriptor equality: fine and overview may share one
     // texture while exports or the current presenter still need its pixels.
-    nativeFrameCache.releaseUnusedSlots([nativeRoomSlot,...nativeFineSlots,nativeComposedRoomSlot,nativeMovingSlot],[
+    nativeFrameCache.releaseUnusedSlots([nativeRoomSlot,...nativeFineSlots,nativeMovingSlot],[
       nativeBaseFrame,nativeRoomDisplay?.frame,inspectionSnapshot?.nativeFrame,
       inspectionOverview?.nativeFrame,nativeInspectionExportFrame,nativeOverviewExportFrame
     ]);
@@ -542,9 +547,14 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
 
   function repaintNativeRoom() {
     if(!nativeRoomDisplay)return false;
-    const {frame,margin}=nativeRoomDisplay;
-    // A moving frame drawn inside a larger or denser buffer is replayed into that buffer, as it was shown.
-    if(nativeRoomDisplay.output)return nativeFrameCache.compose(nativeRoomDisplay.output,[{frame,x:0,y:0,scale:1}]);
+    const {frame,margin,crop}=nativeRoomDisplay;
+    if(crop){
+      // When another surface borrows the renderer, restore just the compact
+      // frame. The next gesture frame can reuse this smaller framebuffer too.
+      if(!nativeFrameCache.repaint(frame))return false;
+      nativeRoomDisplay.crop=null;
+      return !nativeRoomLease.isOwner() || positionNativeRoom(renderer.domElement);
+    }
     // The whole frame, overscan included, is presented and clipped in CSS:
     // composing only the visible room resized the shared canvas twice per
     // paint (to the visible size, then back to the overscan size for the next
@@ -558,12 +568,10 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   const wholeFrameAligned=(frame,margin)=>Number.isInteger(Math.round(margin*frame.ratio*1e6)/1e6);
   function positionNativeRoom(node) {
     if(!nativeRoomDisplay || !frameLayout.canvas || !frameLayout.stage)return false;
-    const logical=frameLayout.canvas,bounds=frameLayout.stage,margin=nativeRoomDisplay.margin;
-    // A moving frame is shown as the buffer it was replayed into (paintMoving).
-    const frame=nativeRoomDisplay.output || nativeRoomDisplay.frame;
-    if(nativeRoomDisplay.output && !nativeFrameCache.validFrame(nativeRoomDisplay.frame))return false;
-    if(frame.physical && !nativeRoomDisplay.output && !nativeFrameCache.validFrame(frame))return false;
-    if(![logical.left,logical.top].every(value=>Number.isFinite(value) && (frame.physical || Number.isInteger(value*frame.ratio))))return false;
+    const logical=frameLayout.canvas,bounds=frameLayout.stage;
+    const {frame,margin,crop,moving,inspection}=nativeRoomDisplay;
+    if((moving || frame.physical) && !nativeFrameCache.validFrame(frame))return false;
+    if(![logical.left,logical.top].every(value=>Number.isFinite(value) && (moving || frame.physical || Number.isInteger(value*frame.ratio))))return false;
     const clipStyle=nativeRoomClip.style;
     const left=`${logical.left-bounds.left}px`, top=`${logical.top-bounds.top}px`;
     const width=`${sceneWidth}px`, height=`${sceneView.viewportHeight}px`;
@@ -582,7 +590,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if(node.getAttribute('aria-hidden')!=='true')node.setAttribute('aria-hidden','true');
     // A fractional room retains the original complete framebuffer. Clip its
     // overscan in CSS instead of introducing a second texture resample.
-    const canvasStyle=frame.physical || margin && wholeFrameAligned(frame,margin)?
+    const canvasStyle=inspection?
+      `position:absolute;pointer-events:none;left:0;top:0;width:${frame.width}px;height:${frame.height}px;transform-origin:0 0;transform:matrix(${inspection.scale},0,0,${inspection.scale},${inspection.left},${inspection.top})`:
+      crop?
+      `position:absolute;pointer-events:none;left:${crop.left}px;top:${crop.top}px;width:${crop.width}px;height:${crop.height}px`:
+      frame.physical || margin && wholeFrameAligned(frame,margin)?
       `position:absolute;pointer-events:none;left:${-margin}px;top:${-margin}px;width:${frame.width}px;height:${frame.height}px`:
       `position:absolute;pointer-events:none;left:0px;top:0px;width:${frame.width-margin*2}px;height:${frame.height-margin*2}px`;
     if(node.getAttribute('style')!==canvasStyle)node.setAttribute('style',canvasStyle);
@@ -594,34 +606,38 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     return nativeFrameCache?.exactFrame?.(frame)===true?frame:null;
   }
   // A moving room frame (a turn, a dragged or settling book, the bin): drawn inside the GL canvas'
-  // current buffer, so a gesture never reallocates it, and on a phone at a lower pixel ratio, scaled up
-  // by the replay (rust-ui/src/scene_plan.rs movingPaint). Its own small retained frame is shown through
-  // the buffer it was replayed into. False leaves the ordinary paint to the caller, nothing drawn.
-  const canPaintMoving = Boolean(nativeRoomLease) && typeof nativeFrameCache.exactFrame === 'function' &&
-    typeof nativeFrameCache.compose === 'function';
-  const movingPlan = new Float64Array(8), nativeMovingSlot = {};
-  function paintMoving(width, height, ratio) {
-    if (!canPaintMoving || renderer.getPixelRatio?.() !== ratio || renderer.getRenderTarget?.()) return false;
+  // current buffer. CSS clips and scales that region directly. The GPU only
+  // clears and paints that region, then retains a compact copy for ownership changes.
+  const canPaintMoving = Boolean(nativeRoomLease) && renderer.isWebGLRenderer === true && typeof nativeFrameCache.exactFrame === 'function' &&
+    typeof renderer.getScissor === 'function';
+  const movingPlan = new Float64Array(8), nativeMovingSlot = {}, movingScissor = new THREE.Vector4();
+  function paintMoving(width, height) {
+    if (!canPaintMoving || renderer.getRenderTarget?.()) return false;
     const owner = currentNativeRendererPresentation(renderer);
     if (owner && owner !== nativeRoomLease) return false;
     renderer.getSize(rendererSize);
-    const node = renderer.domElement, bufferWidth = rendererSize.x, bufferHeight = rendererSize.y;
+    const node = renderer.domElement, bufferWidth = rendererSize.x, bufferHeight = rendererSize.y, ratio=renderer.getPixelRatio();
     if (!sceneView.movingPaint(ratio, bufferWidth, bufferHeight, node.width, node.height, movingPlan)) return false;
-    let output = { x:0, y:0, width:bufferWidth, height:bufferHeight, ratio };
-    if (!nativeFrameCache.exactFrame(output)) output = physicalRoomFrame(bufferWidth, bufferHeight, ratio);
-    if (!output) return false;
-    const drawn = movingPlan[0];
-    renderer.setViewport(movingPlan[1], movingPlan[2], movingPlan[3], movingPlan[4]);
-    renderer.render(scene, camera);
-    const frame = nativeFrameCache.capture(nativeMovingSlot,
-      { x:0, y:0, width, height, ratio:drawn, sourceX:movingPlan[5], sourceY:movingPlan[6] });
-    const shown = frame && (!movingPlan[7] || nativeFrameCache.compose(output, [{ frame, x:0, y:0, scale:1 }]));
-    // three's own viewport for the buffer, as its size set it.
-    renderer.setViewport(0, 0, bufferWidth, bufferHeight);
-    if (!shown) return false;
+    const [drawn, x, y, w, h, sourceX, sourceY] = movingPlan;
+    const scissorTest=renderer.getScissorTest();
+    renderer.getScissor(movingScissor);
+    let frame;
+    try {
+      renderer.setViewport(x,y,w,h);
+      renderer.setScissor(x,y,w,h);
+      renderer.setScissorTest(true);
+      renderer.render(scene,camera);
+      frame=nativeFrameCache.capture(nativeMovingSlot,{x:0,y:0,width,height,ratio:drawn,sourceX,sourceY});
+    } finally {
+      renderer.setScissor(movingScissor);
+      renderer.setScissorTest(scissorTest);
+      renderer.setViewport(0,0,bufferWidth,bufferHeight);
+    }
+    if (!frame) return false;
     inspectionSnapshot = null;
     nativeBaseFrame = frame; nativeBaseMargin = 0;
-    nativeRoomDisplay = { frame, margin:0, output };
+    nativeRoomDisplay = {frame,margin:0,moving:true,crop:{left:-sourceX/drawn,
+      top:(sourceY+frame.pixelHeight-node.height)/drawn,width:node.width/drawn,height:node.height/drawn}};
     nativeRoomLease.markDirty();
     const presented = currentNativeRendererPresentation(renderer) === nativeRoomLease || !currentNativeRendererPresentation(renderer)
       ? nativeRoomLease.present() : false;
@@ -1132,7 +1148,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   const viewSizes = new Float64Array(6), viewFrame = new Float64Array(8);
   function viewport() {
     // The view's height, the pixel ratio and the framebuffer's size, in one call.
-    sceneView.sizeViewport(scroller.clientHeight, window.innerHeight, window.devicePixelRatio, viewSizes);
+    sceneView.sizeViewport(scroller.clientHeight, window.innerHeight, window.devicePixelRatio, viewSizes, canPaintMoving);
     const viewportHeight = viewSizes[0], ratio = viewSizes[1], pixelWidth = viewSizes[4], pixelHeight = viewSizes[5];
     // Move the whole stage, including its projected hit targets, together.
     // Use the resting frontal size so switching cameras never changes this
@@ -1971,24 +1987,16 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     const overview = inspectionOverview && project(inspectionOverview);
     if (!covers && !overview?.covers) { showData('inspectionCacheMissReason', 'coverage'); return false; }
     let nativeCompositor=false;
-    if(!sceneView.moving && nativeRoomLease && nativeFrameCache.validFrame(snapshot.nativeFrame) && (!overview?.covers || nativeFrameCache.validFrame(inspectionOverview.nativeFrame))) {
-      const clip={left:0,top:0,right:sceneWidth,bottom:sceneView.viewportHeight},layers=[];
-      if(overview?.covers)layers.push({frame:inspectionOverview.nativeFrame,x:overview.left,y:overview.top,scale:overview.scale,clip});
-      if(inspectionSnapshot)layers.push({frame:inspectionSnapshot.nativeFrame,x:left,y:top,scale,clip});
-      let output={x:0,y:0,width:sceneWidth,height:sceneView.viewportHeight,ratio:Math.max(snapshot.nativeFrame.ratio,window.devicePixelRatio||1)};
-      if(snapshot.nativeFrame.physical || !(nativeFrameCache.exactFrame?.(output) ?? true))output=physicalRoomFrame(output.width,output.height,output.ratio);
-      nativeCompositor=withRendererPresentation(renderer,nativeRoomLease,()=>{
-        if(!output)return false;
-        if(!nativeFrameCache.compose(output,layers))return false;
-        const retained=nativeFrameCache.capture(nativeComposedRoomSlot,output);
-        if(!retained)return false;
-        nativeRoomDisplay={frame:retained,margin:0};
-        const owner=currentNativeRendererPresentation(renderer);
-        return owner===nativeRoomLease?nativeRoomLease.present():!owner && nativeRoomLease.present();
-      });
+    // The fine frame already fills the viewport. Move its live canvas directly,
+    // avoiding the framebuffer replay and 2D copy on the first finger sample.
+    if(canPaintMoving && covers && nativeRoomDisplay?.frame===snapshot.nativeFrame &&
+        nativeFrameCache.validFrame(snapshot.nativeFrame) && nativeRoomLease.isOwner()) {
+      nativeRoomDisplay.inspection={scale,left,top};
+      nativeCompositor=positionNativeRoom(renderer.domElement);
     }
     if (!nativeCompositor) {
       const wasNativeOwner = Boolean(nativeRoomLease?.isOwner());
+      if(nativeRoomDisplay)nativeRoomDisplay.inspection=null;
       // The original CSS tiles now own this presentation. Materializing them
       // must not resize and restore a native room that is about to be hidden.
       nativeRoomLease?.release({snapshot:false});
@@ -2175,7 +2183,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // with its size, from what the view knows (rust-ui/src/scene_plan.rs).
       sceneView.paintPlan((inspectionContext && !shadowMotion && !moving && !overlayInsertion ? 1 : 0) |
         (inspectionOverviewContext && !(held & 32) ? 2 : 0), ratio, frameLayout.canvas ? frameLayout.canvas.left : NaN,
-        frameLayout.canvas ? frameLayout.canvas.top : NaN, captureOut);
+        frameLayout.canvas ? frameLayout.canvas.top : NaN, captureOut, canPaintMoving);
       const margin = captureOut[0], renderWidth = captureOut[1], renderHeight = captureOut[2], grid = captureOut[3];
       const cacheInspection = grid & 8, refreshOverview = grid & 16;
       const descriptor={x:0,y:0,width:renderWidth,height:renderHeight,ratio};
@@ -2189,7 +2197,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // A moving room is drawn inside the framebuffer it already has, on a phone at a lower ratio
       // (rust-ui/src/scene_plan.rs movingPaint); the settled frame below is unchanged.
       if ((nativeCaptureAligned || nativeCapturePhysical) && !cacheInspection && !overlayInsertion && !(held & 8) &&
-        (shadowMotion || moving) && paintMoving(renderWidth, renderHeight, ratio)) return;
+        (shadowMotion || moving) && paintMoving(renderWidth, renderHeight)) return;
       // DPR and size change together, without full intermediate buffers.
       configureNativeRendererSize(renderer, renderWidth, renderHeight, ratio, rendererSize, true, true, 'bounded');
       // Fractional legacy captures keep Three's original viewport rounding.

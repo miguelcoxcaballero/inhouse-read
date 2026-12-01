@@ -310,6 +310,19 @@ describe('compiled scene plans against the frozen JavaScript', () => {
     } finally { scene.free() }
   })
 
+  it('keeps the settled native mobile room sharp with bounded overscan', () => {
+    const scene = new rustShelf.RustScene(810, 700, 390, 150, true, true, 0)
+    const sizes = new Float64Array(6), capture = new Float64Array(4)
+    try {
+      scene.sizeViewport(783, 844, 3, sizes, true)
+      expect([...sizes]).toEqual([783, 2.5, 2.5, 783, 975, 1958])
+      scene.paintPlan(1, sizes[1], 0, 0, capture, true)
+      expect([...capture.subarray(0, 3)]).toEqual([64, 518, 911])
+      scene.sizeViewport(783, 844, 2, sizes, true)
+      expect(sizes[1]).toBe(2)
+    } finally { scene.free() }
+  })
+
   it('draws a moving room inside the buffer it has, on exact pixels, at a lower ratio on a phone', () => {
     const plan = (width, clientHeight, ratio, buffer, furnitureWidth = width) => {
       const scene = new rustShelf.RustScene(furnitureWidth, 700, width, 150, true, true, 0), sizes = new Float64Array(6), out = new Float64Array(8)

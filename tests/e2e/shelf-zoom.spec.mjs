@@ -98,11 +98,20 @@ test('a zoom with an invalidated room uses the moving resolution and restores th
     localStorage.setItem('inhouse-read-shelf-view','isometric');
     localStorage.setItem('inhouse-read-shelf-type','baggebo');
     localStorage.setItem('inhouse-read-shelf-plants','[]');
+    const programs=new WeakMap(), useProgram=WebGL2RenderingContext.prototype.useProgram;
+    window.roomReplays=0;
+    WebGL2RenderingContext.prototype.useProgram=function(program){
+      if(program&&!programs.has(program)) programs.set(program,
+        this.getAttachedShaders(program)?.some(shader=>this.getShaderSource(shader)?.includes('vec2 p = point + outputOrigin')));
+      if(programs.get(program)) window.roomReplays++;
+      return useProgram.call(this,program);
+    };
   });
   await page.goto('/');
   const scene=page.locator('.ihr-bookshelf-scene');
   await expect(scene).toHaveAttribute('data-native-room-presentation','true');
   await expect(scene).toHaveAttribute('data-animating','false');
+  await expect(scene).toHaveAttribute('data-pixel-ratio','2');
 
   const samples=await scene.evaluate(async canvas=>{
     const scroller=canvas.closest('.ihr-bookshelf__scroll'), bounds=canvas.getBoundingClientRect();
@@ -112,20 +121,36 @@ test('a zoom with an invalidated room uses the moving resolution and restores th
     }));
     const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     event('pointerdown',1,-50);event('pointerdown',2,50);
+    const beforeCached=window.roomReplays;
+    event('pointermove',1,-55);event('pointermove',2,55);
+    await frame();
+    const cached={replay:window.roomReplays-beforeCached,
+      transformed:document.querySelector('.ihr-bookshelf-native-room-canvas')?.style.transform.startsWith('matrix(')};
     // Theme changes invalidate the saved pixels while the contacts remain down.
     const samples=[];
     for(let i=0;i<3;i++){
+      const before=window.roomReplays;
       document.documentElement.dataset.theme=i%2?'light':'dark';
       event('pointermove',1,-80-i*10);event('pointermove',2,80+i*10);
       await frame();
-      samples.push({ratio:canvas.dataset.movingPaint,moving:canvas.dataset.inspectionMoving});
+      const room=document.querySelector('.ihr-bookshelf-native-room-canvas');
+      samples.push({ratio:canvas.dataset.movingPaint,moving:canvas.dataset.inspectionMoving,
+        replay:window.roomReplays-before,cropped:parseFloat(room?.style.top)<0});
     }
+    const exported=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    const painted=exported.some((channel,index)=>index%4===3&&channel>0);
+    const restored=document.querySelector('.ihr-bookshelf-native-room-canvas')?.width===bounds.width;
     event('pointerup',1,-100);event('pointerup',2,100);
-    return samples;
+    return {cached,samples,painted,restored};
   });
-  expect(samples).toContainEqual({ratio:'1',moving:'true'});
+  expect(samples.cached).toEqual({replay:0,transformed:true});
+  const movingFrames=samples.samples.filter(sample=>sample.ratio==='1'&&sample.moving==='true');
+  expect(movingFrames.length).toBeGreaterThanOrEqual(2);
+  expect(movingFrames.every(sample=>sample.replay===0&&sample.cropped)).toBe(true);
+  expect(samples.painted && samples.restored).toBe(true);
   await expect(scene).toHaveAttribute('data-inspection-moving','false');
   await expect(scene).toHaveAttribute('data-inspection-zoom','2.0000');
   await expect(scene).toHaveAttribute('data-native-room-presentation','true');
+  await expect(scene).toHaveAttribute('data-pixel-ratio','2');
   await expect(scene).not.toHaveAttribute('data-moving-paint','1');
 });

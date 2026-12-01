@@ -96,9 +96,9 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
       rect:rect && [rect.width, rect.height] }
   })
   expect(initialRoom.mode).toBe('true'); expect(initialRoom.opacity).toBe('0')
-  expect(initialRoom.ratio).toBe(1.5); expect(initialRoom.realGL).toBe(true); expect(initialRoom.lost).toBe(false)
+  expect(initialRoom.ratio).toBe(2.5); expect(initialRoom.realGL).toBe(true); expect(initialRoom.lost).toBe(false)
   expect(initialRoom.rect).toEqual([393, 783])
-  expect(initialRoom.physical).toEqual([589, 1174, 589, 1174])
+  expect(initialRoom.physical).toEqual([982, 1957, 982, 1957])
   await test.info().attach('native-fractional-room-before-selection', { body:JSON.stringify(initialRoom), contentType:'application/json' })
   const bounds = await spine.boundingBox()
   expect(bounds).not.toBeNull()
@@ -262,9 +262,9 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
   expect(facts.final.insertionCount).toBe(0); expect(facts.final.bookCount).toBe(0)
   expect(facts.final.flyoutCount).toBe(0); expect(facts.final.returningPageCount).toBe(0)
   expect(facts.final.sameRoomNode && facts.final.sameRoomContext && facts.final.visible && facts.final.retainedShelf).toBe(true)
-  expect(facts.final.roomPhysical).toEqual([589, 1174, 589, 1174]); expect(facts.final.roomLost).toBe(false)
+  expect(facts.final.roomPhysical).toEqual(initialRoom.physical); expect(facts.final.roomLost).toBe(false)
   expect(facts.final.legacyRoomMode).toBe('true'); expect(facts.final.opacity).toBe('0')
-  expect(facts.final.pixelRatio).toBe(1.5); expect(facts.final.away).toBe(false)
+  expect(facts.final.pixelRatio).toBe(2.5); expect(facts.final.away).toBe(false)
 
   // Pixel exports happen only after the unchanged eight-second close budget.
   // Materializing the original 2D export must leave the native room unchanged.
@@ -289,7 +289,7 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
   expect(afterExport.equals(beforeExport)).toBe(true)
   expect(exportFacts.exportedPainted).toBeGreaterThan(0)
   expect(exportFacts.sameShelf && exportFacts.sameRoom && exportFacts.visible).toBe(true)
-  expect(exportFacts.exportPhysical).toEqual([590, 1175])
+  expect(exportFacts.exportPhysical).toEqual([983, 1958])
   expect(exportFacts.nativeRoomCount).toBe(1)
   expect(exportFacts.insertionCount).toBe(0)
 })

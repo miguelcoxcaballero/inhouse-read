@@ -1,5 +1,11 @@
 # inhouse read
 
+## 1.8.14 — Estantería más nítida y gestos más fluidos
+
+La estantería aprovecha hasta 2,5 píxeles físicos por píxel CSS en reposo.
+Al moverla, el navegador presenta directamente la región dibujada. El zoom
+también puede mover el lienzo que ya está visible mientras cubra la escena.
+
 ## 1.8.13 — Estantería 3D más fluida en móvil
 
 El movimiento usa menos píxeles en pantallas estrechas aunque haya varios

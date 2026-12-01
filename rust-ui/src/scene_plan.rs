@@ -141,10 +141,12 @@ impl RustScene{
  /// margin, the frame's width and height, and bits: the pixel grid fits (aligned canvas and margin), the
  /// frame is whole device pixels, the canvas's corner is finite.
  #[wasm_bindgen(js_name=capturePlan)]
- pub fn capture_plan(&self,cache_inspection:bool,ratio:f64,canvas_left:f64,canvas_top:f64,out:&mut [f64]){
+ pub fn capture_plan(&self,cache_inspection:bool,ratio:f64,canvas_left:f64,canvas_top:f64,out:&mut [f64],sharp_native:Option<bool>){
   // About a finger's width beyond every edge lets an already zoomed view pan for many frames before
   // rebasing. A multiple of four lands the clipped overscan on whole device pixels at every usual ratio.
-  let margin=if cache_inspection{(jmin(128.0,self.viewport_height/4.0)/4.0).floor()*4.0}else{0.0};
+  // At higher mobile DPR, spend the buffer on the visible shelf and keep a smaller pan gutter.
+  let max_margin=if sharp_native==Some(true)&&self.scene_width<600.0&&ratio>1.5{64.0}else{128.0};
+  let margin=if cache_inspection{(jmin(max_margin,self.viewport_height/4.0)/4.0).floor()*4.0}else{0.0};
   let (width,height)=(self.scene_width+margin*2.0,self.viewport_height+margin*2.0);
   let has_canvas=!canvas_left.is_nan()||!canvas_top.is_nan();
   let aligned=has_canvas&&is_integer(canvas_left*ratio)&&is_integer(canvas_top*ratio)
@@ -159,21 +161,21 @@ impl RustScene{
  /// overview too (`eligible & 2`: there is a canvas for it and no book is lifted or pressed; here,
  /// the view is neither zoomed nor panned). `out[3]` gains 8 and 16 for the two.
  #[wasm_bindgen(js_name=paintPlan)]
- pub fn paint_plan(&self,eligible:u32,ratio:f64,canvas_left:f64,canvas_top:f64,out:&mut [f64]){
+ pub fn paint_plan(&self,eligible:u32,ratio:f64,canvas_left:f64,canvas_top:f64,out:&mut [f64],sharp_native:Option<bool>){
   let cache=eligible&1!=0&&self.progress==1.0&&!self.has_drop();
   let overview=cache&&eligible&2!=0&&self.zoom==1.0&&self.pan_x()==0.0&&self.pan_y()==0.0;
-  self.capture_plan(cache,ratio,canvas_left,canvas_top,out);
+  self.capture_plan(cache,ratio,canvas_left,canvas_top,out,sharp_native);
   if let Some(grid)=out.get_mut(3){*grid+=f64::from(u32::from(cache)<<3|u32::from(overview)<<4);}
  }
 
  /// Where a moving frame of the room (a turn, a dragged or settling book, the bin) is drawn: inside the
  /// framebuffer the room already has, never resizing it (each resize reallocates the canvas' buffers, tens of
  /// milliseconds on a phone, at the start and the end of every gesture), and on a compact screen at
- /// `MOVING_RATIO`, scaled up by the replay. The settled frame that follows is drawn as before, at the full
+ /// `MOVING_RATIO`, scaled up by the presentation clip. The settled frame that follows is drawn at the full
  /// ratio. In: the full ratio, the buffer's logical size (three's `getSize`) and its device pixels. Out: `[ratio
  /// drawn, viewport x, y, width, height]` in the logical units three's `setViewport` takes, then the region's
- /// `source x, y` in device pixels from GL's bottom-left corner, and 1 when the region has to be replayed
- /// (scaled up, or moved to the buffer's top-left corner, where the canvas is shown): a frame drawn at the
+ /// `source x, y` in device pixels from GL's bottom-left corner, and 1 when the region needs CSS cropping
+ /// or scaling: a frame drawn at the
  /// full ratio is drawn in that corner when its pixels allow. False when the buffer cannot hold the frame
  /// on exact device pixels.
  #[wasm_bindgen(js_name=movingPaint)]
