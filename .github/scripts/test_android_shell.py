@@ -146,8 +146,10 @@ class MainActivityTest(unittest.TestCase):
             html.write_text("<script>location.replace('https://miguelcoxcaballero.github.io/inhouse-read/')</script>", encoding="utf-8")
             builder().write_node_project(project, "Inhouse Read", PACKAGE, html)
             config = json.loads((project / "capacitor.config.json").read_text(encoding="utf-8"))
+            dependencies = json.loads((project / "package.json").read_text(encoding="utf-8"))["dependencies"]
         self.assertEqual(config["plugins"]["SystemBars"]["insetsHandling"], "disable")
         self.assertIn("miguelcoxcaballero.github.io", config["server"]["allowNavigation"])
+        self.assertEqual(set(dependencies.values()), {"8.6.2"})
 
     def test_page_hooks_are_called_only_for_the_trusted_page(self):
         for language, source in self.sources.items():

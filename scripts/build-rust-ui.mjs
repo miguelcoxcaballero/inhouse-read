@@ -31,7 +31,13 @@ async function bindgen(){
  let bytes=await readFile(archive).catch(()=>null)
  const valid=data=>data?.length===platform.bytes&&createHash('sha256').update(data).digest('hex')===platform.sha
  if(!valid(bytes)){
-  const response=await fetch(`https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${version}/${name}.tar.gz`)
+  const url=new URL(`https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${version}/${name}.tar.gz`)
+  let response=await fetch(url)
+  if(response.status===618){
+   // A cached redirect can point to an expired signed asset URL.
+   url.searchParams.set('retry',Date.now())
+   response=await fetch(url)
+  }
   if(!response.ok)throw Error(`wasm-bindgen download HTTP ${response.status}`)
   bytes=Buffer.from(await response.arrayBuffer())
   if(!valid(bytes))throw Error('wasm-bindgen archive size/SHA256 mismatch')

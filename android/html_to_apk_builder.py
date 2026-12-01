@@ -1399,15 +1399,17 @@ class ApkBuilderApp(tk.Tk):
         return count
 
     def write_node_project(self, project_dir: Path, app_name: str, package_id: str, html: Path):
+        # Keep the native template on the tested Capacitor 8 release. Capacitor 9 requires Node 24.
+        capacitor_version = "8.6.2"
         package_json = {
             "name": slugify(app_name),
             "version": self.version_name.get().strip(),
             "private": True,
             "scripts": {"sync": "cap sync android", "open": "cap open android"},
             "dependencies": {
-                "@capacitor/android": "latest",
-                "@capacitor/cli": "latest",
-                "@capacitor/core": "latest",
+                "@capacitor/android": capacitor_version,
+                "@capacitor/cli": capacitor_version,
+                "@capacitor/core": capacitor_version,
             },
             "devDependencies": {},
         }
