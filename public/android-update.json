@@ -1,9 +1,9 @@
 {
-  "version": "1.1.26",
-  "versionCode": 39,
+  "version": "1.1.27",
+  "versionCode": 40,
   "required": true,
   "apkSizeBytes": 78579614,
-  "apkSha256": "9d5fb4cb177a6c7ef98e70f66d7e5f4efffe86ae314ef63a4c23efd382a9c03d",
-  "apkUrl": "https://github.com/miguelcoxcaballero/inhouse-read/releases/download/android-v1.1.26/inhouse-read-release-v1.1.26.apk",
-  "releaseNotes": "Shared Google login across apps."
+  "apkSha256": "28142f4f63bc9be23c58e25fc41a72f374aab7533b3f4f8194c044a8e2c20da0",
+  "apkUrl": "https://github.com/miguelcoxcaballero/inhouse-read/releases/download/android-v1.1.27/inhouse-read-release-v1.1.27.apk",
+  "releaseNotes": "Faster mobile startup and smoother shelf."
 }
