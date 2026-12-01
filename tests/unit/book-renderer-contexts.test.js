@@ -63,7 +63,7 @@ describe('book studios belonging to their GPU context', () => {
     expect(getBookRenderer()).toBe(shared);
     expect(gpu.renderers).toHaveLength(2); expect(gpu.environments).toHaveLength(2);
     expect(shared.options).toEqual({ alpha:true, antialias:true, preserveDrawingBuffer:false });
-    expect(presentation.options).toEqual({ alpha:true, antialias:true, preserveDrawingBuffer:true });
+    expect(presentation.options).toEqual({ alpha:true, antialias:true, preserveDrawingBuffer:true, canvas:expect.any(HTMLCanvasElement) });
     for (const key of ['outputColorSpace','toneMapping','toneMappingExposure','shadowMap'])
       expect(presentation[key]).toEqual(shared[key]);
     expect(gpu.environments[1].sigma).toBe(gpu.environments[0].sigma);

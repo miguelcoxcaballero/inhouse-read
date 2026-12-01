@@ -42,14 +42,16 @@ fn options(entries:&[(&str,&JsValue)])->Result<JsValue,JsValue>{
 /// renderer and answers null, as the original's catch did. `hooks` holds the other modules' functions; the
 /// host has already checked that the page has WebGL.
 #[wasm_bindgen]
-pub fn studio_renderer_create(three:JsValue,preserve_drawing_buffer:JsValue,hooks:JsValue)->Result<JsValue,JsValue>{
+pub fn studio_renderer_create(three:JsValue,preserve_drawing_buffer:JsValue,hooks:JsValue,canvas:JsValue)->Result<JsValue,JsValue>{
  let made=RefCell::new(JsValue::UNDEFINED);
  let built=(||->Result<(JsValue,JsValue),JsValue>{
   // Snapshot consumers copy immediately after rendering. The presentation canvas preserves its last
   // displayed frame for a later snapshot request. Every consumer (bookView, the shelf and its insertion
   // overlay) sets its own pixel ratio and size before drawing, so no oversized buffer is allocated up front.
-  let renderer=three_new(&three,"WebGLRenderer",&[&options(&[("alpha",&JsValue::TRUE),("antialias",&JsValue::TRUE),
-   ("preserveDrawingBuffer",&preserve_drawing_buffer)])?])?;
+  let renderer_options=options(&[("alpha",&JsValue::TRUE),("antialias",&JsValue::TRUE),
+   ("preserveDrawingBuffer",&preserve_drawing_buffer)])?;
+  if !absent(&canvas){set(&renderer_options,"canvas",&canvas)?;}
+  let renderer=three_new(&three,"WebGLRenderer",&[&renderer_options])?;
   *made.borrow_mut()=renderer.clone();
   method(&hooks,"configureShaderDiagnostics",&[&renderer])?;
   set(&renderer,"outputColorSpace",&read(&three,"SRGBColorSpace")?)?;

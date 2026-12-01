@@ -36,8 +36,16 @@ pub fn hit_trash_value(ctx:&Ctx,x:f64,y:f64,node:&JsValue)->R<JsValue>{
  Ok(b(gn(&bounds,"width")>0.0&&gn(&bounds,"height")>0.0&&x>=left-8.0&&x<=right+8.0&&y>=top-12.0&&y<=bottom+8.0))
 }
 
-/// `updateDropPreview(drag, node)`.
-pub fn update_drop_preview(ctx:&Rc<Ctx>,drag:&JsValue,node:&JsValue)->R{
+fn paint_drop_preview(ctx:&Ctx,drag:&JsValue,node:&JsValue)->R{
+ if ctx.st("dragSession")!=*drag||!crate::host::flag(drag,"destination"){return Ok(());}
+ let key=object_key(node);
+ let preview=preview_object_placement(ctx,drag,&key,&get(drag,"destination"))?;
+ if ctx.st("dragSession")!=*drag||ctx.st_true("destroyed"){return Ok(());}
+ ctx.scene_call("previewPlacements",&[&get(&preview,"objects"),&key])?;
+ Ok(())
+}
+
+fn update_drop_preview(ctx:&Rc<Ctx>,drag:&JsValue,node:&JsValue,at_frame:bool)->R{
  let over=hit_trash_value(ctx,gn(drag,"x"),gn(drag,"y"),node)?;
  put(drag,"overTrash",&over);
  let trash_node=get(&ctx.parts,"trashNode");
@@ -58,44 +66,66 @@ pub fn update_drop_preview(ctx:&Rc<Ctx>,drag:&JsValue,node:&JsValue)->R{
   ctx.cancel_frame_id(&get(drag,"previewFrame"));put(drag,"previewFrame",&f(0.0));
   ctx.scene_call("previewPlacements",&[&null()])?;return Ok(());
  }
+ if at_frame{return paint_drop_preview(ctx,drag,node);}
  if truthy(&destination)&&!crate::host::flag(drag,"previewFrame"){
   let (drag,node)=(drag.clone(),node.clone());
   let id=ctx.set_frame({let drag=drag.clone();move|ctx|{
    put(&drag,"previewFrame",&f(0.0));
-   if ctx.st("dragSession")!=drag||!crate::host::flag(&drag,"destination"){return Ok(());}
-   let preview=preview_object_placement(ctx,&drag,&object_key(&node),&get(&drag,"destination"))?;
-   if ctx.st("dragSession")!=drag||ctx.st_true("destroyed"){return Ok(());}
-   ctx.scene_call("previewPlacements",&[&get(&preview,"objects"),&object_key(&node)])?;
-   Ok(())
+   paint_drop_preview(ctx,&drag,&node)
   }});
   put(&drag,"previewFrame",&id);
  }
  Ok(())
 }
 
+// Touch and pen can deliver several samples in one display interval. Only the
+// latest needs a layout read, a shelf-plane ray and a placement solve.
+fn queue_drop_preview(ctx:&Rc<Ctx>,drag:&JsValue,node:&JsValue)->R{
+ if crate::host::flag(drag,"pointerPreviewFrame"){return Ok(());}
+ let (drag,node)=(drag.clone(),node.clone());
+ let pending=drag.clone();
+ let id=ctx.set_frame(move|ctx|{
+  put(&drag,"pointerPreviewFrame",&f(0.0));
+  if ctx.st("dragSession")!=drag{return Ok(());}
+  update_drop_preview(ctx,&drag,&node,true)?;
+  continue_drag_scroll(ctx,&drag,&node)
+ });
+ put(&pending,"pointerPreviewFrame",&id);
+ Ok(())
+}
+
 /// `continueDragScroll(drag, node)`: the shelf scrolls by itself while the object is held near its edge.
 pub fn continue_drag_scroll(ctx:&Rc<Ctx>,drag:&JsValue,node:&JsValue)->R{
  if crate::host::flag(drag,"scrollFrame")||ctx.st_str("viewMode")==ISOMETRIC{return Ok(());}
- fn tick(ctx:&Rc<Ctx>,drag:JsValue,node:JsValue)->R{
+ fn tick(ctx:&Rc<Ctx>,drag:JsValue,node:JsValue,previous_time:f64,remainder:f64)->R{
   put(&drag,"scrollFrame",&f(0.0));
   if ctx.st("dragSession")!=drag||!gb(&drag,"active")||ctx.st_str("viewMode")==ISOMETRIC{return Ok(());}
   if gb(&drag,"overTrash"){return Ok(());}
   let bounds=rect(&ctx.scroller)?;
   let y=gn(&drag,"y");
-  let delta=if y<gn(&bounds,"top")+40.0{-12.0}else if y>gn(&bounds,"bottom")-40.0{12.0}else{0.0};
-  if delta==0.0{return Ok(());}
+  let speed=if y<gn(&bounds,"top")+40.0{-0.72}else if y>gn(&bounds,"bottom")-40.0{0.72}else{0.0};
+  if speed==0.0{return Ok(());}
+  let time=now();
+  let distance=speed*(time-previous_time).clamp(0.0,33.0)+remainder;
+  let delta=distance.trunc();
   let previous=gn(&ctx.scroller,"scrollTop");
   put(&ctx.scroller,"scrollTop",&f(previous+delta));
-  if gn(&ctx.scroller,"scrollTop")==previous{return Ok(());}
-  style_set(&node,"--ihr-drag-y",&format!("{}px",ns(y-gn(&drag,"startY")+gn(&ctx.scroller,"scrollTop")-gn(&drag,"scrollTop"))));
-  update_drop_preview(ctx,&drag,&node)?;
+  let scroll=gn(&ctx.scroller,"scrollTop");
+  if delta!=0.0&&scroll==previous{return Ok(());}
+  if scroll!=previous{
+   style_set(&node,"--ihr-drag-y",&format!("{}px",ns(y-gn(&drag,"startY")+scroll-gn(&drag,"scrollTop"))));
+   if !crate::host::flag(&drag,"pointerPreviewFrame"){
+    update_drop_preview(ctx,&drag,&node,get(&ctx.scene(),"physicalPlacement")==JsValue::TRUE)?;
+   }
+  }
   let (next_drag,next_node)=(drag.clone(),node.clone());
-  let id=ctx.set_frame(move|ctx|tick(ctx,next_drag,next_node));
+  let id=ctx.set_frame(move|ctx|tick(ctx,next_drag,next_node,time,distance-delta));
   put(&drag,"scrollFrame",&id);
   Ok(())
  }
  let (first_drag,first_node)=(drag.clone(),node.clone());
- let id=ctx.set_frame(move|ctx|tick(ctx,first_drag,first_node));
+ let started=now();
+ let id=ctx.set_frame(move|ctx|tick(ctx,first_drag,first_node,started,0.0));
  put(drag,"scrollFrame",&id);
  Ok(())
 }
@@ -260,7 +290,8 @@ pub fn move_spine_drag(ctx:&Rc<Ctx>,event:&JsValue,node:&JsValue)->R{
  style_set(node,"--ihr-drag-x",&format!("{}px",ns(dx)));
  style_set(node,"--ihr-drag-y",&format!("{}px",ns(dy)));
  if !truthy(&ctx.opts_get("sections")){
-  update_drop_preview(ctx,&drag,node)?;
+  if get(&ctx.scene(),"physicalPlacement")==JsValue::TRUE{return queue_drop_preview(ctx,&drag,node);}
+  update_drop_preview(ctx,&drag,node,false)?;
   continue_drag_scroll(ctx,&drag,node)?;
   return Ok(());
  }
@@ -315,9 +346,16 @@ pub fn finish_spine_drag(ctx:&Rc<Ctx>,event:&JsValue,node:&JsValue,cancelled:boo
  clear_placement_preview(ctx,&drag)?;
  ctx.cancel_frame_id(&get(&drag,"previewFrame"));
  ctx.cancel_frame_id(&get(&drag,"scrollFrame"));
+ let pending_position=crate::host::flag(&drag,"pointerPreviewFrame");
+ ctx.cancel_frame_id(&get(&drag,"pointerPreviewFrame"));
  let active_moved=gb(&drag,"active")&&gb(&drag,"moved");
- let discard=active_moved&&!cancelled&&!gb(&drag,"cancelled")&&hit_trash(ctx,
-  num(&coalesce(get(event,"clientX"),get(&drag,"x"))),num(&coalesce(get(event,"clientY"),get(&drag,"y"))),node)?;
+ let (x,y)=(num(&coalesce(get(event,"clientX"),get(&drag,"x"))),num(&coalesce(get(event,"clientY"),get(&drag,"y"))));
+ let released=active_moved&&!cancelled&&!gb(&drag,"cancelled");
+ let discard=released&&hit_trash(ctx,x,y,node)?;
+ if released&&!discard&&pending_position{
+  let destination=local_drag_destination(ctx,node,drop_position_at(ctx,x,y,node)?)?;
+  put(&drag,"destination",&destination);
+ }
  let discard_duration=if prefers_reduced_motion(){1.0}else{820.0};
  let mut discard_motion=null();let mut discard_rect=null();
  if discard{

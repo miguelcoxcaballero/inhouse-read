@@ -25,6 +25,7 @@ impl PhysicsHooks for GentleSideContacts{
  }
 }
 const DT:f32=1.0/120.0;
+const LIVE_STEPS:usize=3;
 // Simulation time a supported pose must stay inside its 0.25 mm / 0.11 degree window.
 const QUIET_TIME:f32=0.75;
 // Scene input bits: dragging or lifted; a simple press (8) leaves the library asleep.
@@ -347,11 +348,11 @@ impl RustBookGravity{
   let count=keys.length() as usize;
   if states.len()!=count*37||geometry.len()!=count*9||out.len()!=count*4{return;}
   let names:Vec<Vec<u16>>=keys.iter().map(|k|if k.is_string(){k.unchecked_ref::<JsString>().iter().collect()}else{Vec::new()}).collect();
-  self.step_registered(keys,&names,None,states,geometry,scene,now,reduced,out);
+  self.step_registered(keys,&names,None,states,geometry,scene,now,reduced,false,out);
  }
 }
 impl RustBookGravity {
- fn step_registered(&mut self,keys:&Array,names:&[Vec<u16>],registered:Option<&BTreeSet<Vec<u16>>>,states:&mut[f64],geometry:&[f64],scene:&RustScene,now:f64,reduced:bool,out:&mut[f64]){
+ fn step_registered(&mut self,keys:&Array,names:&[Vec<u16>],registered:Option<&BTreeSet<Vec<u16>>>,states:&mut[f64],geometry:&[f64],scene:&RustScene,now:f64,reduced:bool,live_frame:bool,out:&mut[f64]){
   out.fill(0.0);
   for state in states.chunks_exact_mut(37){
    scene.step_entry(state);
@@ -645,8 +646,13 @@ impl RustBookGravity {
   self.carry=(self.carry+elapsed).min(1.0);
   let active_count=self.books.values().filter(|b|self.world.bodies[b.handle].is_dynamic()&&!self.world.bodies[b.handle].is_sleeping()).count().max(1);
   let budget=(1200/active_count).clamp(6,120);
-  let steps=if reduced||warming{1200}else{((self.carry/DT as f64).floor() as usize).min(budget)};
-  if reduced||warming{self.carry=0.0;}else{self.carry-=steps as f64*DT as f64;}
+  let step_time=DT as f64;
+  let due=(self.carry/step_time).floor() as usize;
+  // Keep the 120 Hz contact step. A delayed on-screen frame can otherwise
+  // spend the next frame catching up, accumulating even more overdue steps.
+  // Keep fractional time and let active bodies finish on subsequent frames.
+  let steps=if reduced||warming{1200}else if live_frame{due.min(budget.min(LIVE_STEPS))}else{due.min(budget)};
+  if reduced||warming{self.carry=0.0;}else{self.carry-=if live_frame{due}else{steps} as f64*step_time;}
   let warm_start=if warming{js_sys::Date::now()}else{0.0};
   let starts:BTreeMap<Vec<u16>,Vector>=self.books.iter().filter(|(_,b)|b.held).map(|(k,b)|(k.clone(),self.world.bodies[b.handle].translation())).collect();
   let before:BTreeMap<Vec<u16>,(Vector,Rotation)>=self.books.iter().map(|(k,b)|(k.clone(),(self.world.bodies[b.handle].translation(),*self.world.bodies[b.handle].rotation()))).collect();

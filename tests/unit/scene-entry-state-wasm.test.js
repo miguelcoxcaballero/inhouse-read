@@ -31,6 +31,33 @@ const freshPreview=()=>({x:0,y:0,fromX:0,fromY:0,targetX:0,targetY:0,started:0,a
 const oldEntry=d=>({...d,pose:new THREE.Object3D(),lift:{value:0,from:0,target:0,started:0},landing:null,offset:{x:0,y:0},preview:freshPreview(),lean:undefined});
 const newEntry=d=>({...d,pose:new THREE.Object3D(),row:-1,stale:true,lean:undefined});
 
+it('drops excess catch-up work after a missed shelf frame and resumes at the next 120 Hz step',()=>{
+ const tick=1000/120;
+ const simulate=times=>{
+  const scene=new rust.RustScene(600,1200,600,250,false,false,0);
+  const gravity=new rust.RustBookGravity(),contacts=new rust.RustGravityFrame(),frame=new rust.RustSceneEntryFrame();
+  try{
+   contacts.register(['held']);frame.resize(1);
+   const state=()=>new Float64Array(shelfWasm.memory.buffer,frame.state_ptr(),S);
+   state().set([0,0,6],0);
+   state().set([210,100,150,200,150,0],23);
+   state().set([20,0,0,1000,0,600,300,10,0],40);
+   return times.map(now=>{
+    if(now>0)state()[3]=8;
+    scene.beginEntries(now,true,1,new Float64Array([0,0,0,1]),1,600,0,18);
+    frame.settle(contacts,gravity,scene,now,false);
+    return Array.from(new Float64Array(shelfWasm.memory.buffer,contacts.output_ptr(),4));
+   });
+  }finally{frame.free();contacts.free();gravity.free();scene.free();}
+ };
+ // A stall skips 27 overdue steps and keeps the remaining fraction. The
+ // next display callback advances only one step, like the short run.
+ const normal=simulate([0,3.2*tick,4.2*tick]);
+ const stalled=simulate([0,30.2*tick,31.2*tick]);
+ expect(stalled).toEqual(normal);
+ expect(stalled[2]).not.toEqual(stalled[1]);
+});
+
 // The host's side of the arena frame, as bookshelf-scene.js's updateEntries does it.
 function arenaFrame(frame,gravityFrame,motionFrame,entries,c){
  if(c.usePhysics)gravityFrame.prepare(entries);

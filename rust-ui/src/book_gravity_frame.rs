@@ -30,8 +30,7 @@ impl RustGravityFrame {
  pub fn output_ptr(&self)->usize{self.output.as_ptr() as usize}
  pub fn presentation_ptr(&self)->usize{self.presentation.as_ptr() as usize}
  pub fn advance(&mut self,gravity:&mut RustBookGravity,scene:&RustScene,now:f64,reduced:bool){
-  gravity.step_registered(&self.keys,&self.names,Some(&self.live),&mut self.states,&self.geometry,scene,now,reduced,&mut self.output);
-  compose_presentations(&mut self.states,&self.output,&mut self.presentation,scene.width);
+  self.simulate(gravity,scene,now,reduced,false);
  }
 }
 
@@ -59,6 +58,10 @@ fn compose_presentations(states:&mut[f64],physics:&[f64],metadata:&mut[f64],widt
 }
 
 impl RustGravityFrame {
+ fn simulate(&mut self,gravity:&mut RustBookGravity,scene:&RustScene,now:f64,reduced:bool,live_frame:bool){
+  gravity.step_registered(&self.keys,&self.names,Some(&self.live),&mut self.states,&self.geometry,scene,now,reduced,live_frame,&mut self.output);
+  compose_presentations(&mut self.states,&self.output,&mut self.presentation,scene.width);
+ }
  /// The same frame for a host whose entries live in the scene's own arena (`stride` numbers per
  /// entry, `scene_entry_frame.rs`): each row's 29 inputs and its nine geometry numbers (columns
  /// 40-48) enter the solver's records, and only what the host formerly read back returns to the
@@ -74,7 +77,7 @@ impl RustGravityFrame {
    self.geometry[index*9..index*9+9].copy_from_slice(&row[40..49]);
    self.presentation[index*3]=if (row[0]==1.0||row[0]==2.0)&&row[1]==0.0{1.0}else{0.0};
   }
-  self.advance(gravity,scene,now,reduced);
+  self.simulate(gravity,scene,now,reduced,true);
   for (index,row) in rows.chunks_exact_mut(stride).take(count).enumerate(){
    let state=&self.states[index*37..index*37+37];
    row[5..9].copy_from_slice(&state[5..9]);

@@ -1202,8 +1202,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     const placed = frameLayout.stage, clip = frameLayout.scroller;
     const scroll = sceneView.frameLayout(frameLayout.canvas.top, placed.left, placed.top, clip.left, clip.top, clip.right, clip.bottom,
       frameLayout.innerWidth, frameLayout.innerHeight, frameLayout.visualBottom);
-    camera.left = 0; camera.right = sceneWidth; camera.top = 0; camera.bottom = -viewportHeight;
-    camera.position.y = -scroll; camera.updateProjectionMatrix();
+    if (camera.right !== sceneWidth || camera.bottom !== -viewportHeight) {
+      camera.right = sceneWidth; camera.bottom = -viewportHeight;
+      camera.updateProjectionMatrix();
+    }
+    camera.position.y = -scroll;
     return { scroll, ratio };
   }
 
@@ -1234,7 +1237,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // every descendant here computes their previous pose, immediately before
     // each entry updates its new pose and the renderer walks the scene again.
     furniture.updateWorldMatrix(false, false);
-    stage.style.height = `${viewFrame[6]}px`;
+    const stageHeight = `${viewFrame[6]}px`;
+    if (stage.style.height !== stageHeight) stage.style.height = stageHeight;
     showData('zoom', texts[0]); showData('inspectionZoom', texts[1]); showData('inspectionMoving', texts[2]); showData('inspectionPan', texts[3]);
     return viewFrame[2];
   }
@@ -1689,11 +1693,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // casting a ray does not need to shade and read back the whole room.
     // A compositor inspection does need its native matrices restored first.
     if (inspectionSnapshotVisible) { drawNow(); }
-    // Cached room frames can skip rendering; ray tests still need the latest
-    // descendant matrices even when the renderer has not traversed them yet.
-    for (const entry of bookEntries) if (entry.model && entry.node) entry.model.updateMatrixWorld(true);
-    camera.updateMatrixWorld();
     const bounds = canvas.getBoundingClientRect();
+    const stageTop = bounds.top === frameLayout.canvas?.top && scroller.scrollTop === frameLayout.scrollTop
+      ? frameLayout.stage.top : stage.getBoundingClientRect().top;
+    camera.position.y = -sceneView.scrollOf(bounds.top, stageTop);
+    camera.updateMatrixWorld();
     rayPointer.set((clientX - bounds.left) / sceneWidth * 2 - 1, 1 - (clientY - bounds.top) / sceneView.viewportHeight * 2);
     raycaster.setFromCamera(rayPointer, camera);
     return raycaster;
@@ -1739,6 +1743,9 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     const remembered = currentPointerHit(clientX, clientY);
     if (remembered) return remembered.node;
     const ray = pointerRay(clientX, clientY);
+    // Cached room frames can skip Three's traversal. Refresh actual meshes
+    // for picking, while placement against the shelf planes only needs the ray.
+    for (const entry of bookEntries) if (entry.model?.visible && entry.node) entry.model.updateMatrixWorld(true);
     pickableScratch.length = 0;
     for (const object of furniture.children) if (object.visible && !object.userData.dropMarker &&
         !object.userData.entry?.node?.classList.contains('is-away')) pickableScratch.push(object);
@@ -2105,7 +2112,6 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // Driver compilation or a slow frame must not consume the entire camera
     // move without painting its intermediate poses. Match the bounded clock
     // already used by the insertion and trash animations.
-    if (begun & 1) scroller.scrollTop = sceneView.turnScroll;
     const zoom = updateTransform();
     // Expanding/shrinking the stage can change the browser's maximum scroll
     // during a turn. Apply the same frame's pan after committing its height.
@@ -2781,8 +2787,12 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // Three owns only the ray/matrix conversion. The native solver clamps
       // the local grip and computes its leverage, swing and release torque.
       const remembered = currentPointerHit(clientX, clientY);
-      const hitPoint = remembered?.node === node
-        ? remembered.point : pointerRay(clientX, clientY).intersectObject(entry.model, true)[0]?.point;
+      let hitPoint = remembered?.node === node ? remembered.point : undefined;
+      if (remembered?.node !== node) {
+        const ray = pointerRay(clientX, clientY);
+        entry.model?.updateMatrixWorld(true);
+        if (entry.model) hitPoint = ray.intersectObject(entry.model, true)[0]?.point;
+      }
       rust.scene_object_grip(entry, node, clientY, hitPoint); entry.stale = true;
     },
     getObjectAtPoint(clientX, clientY) {

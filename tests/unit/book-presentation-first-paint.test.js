@@ -8,7 +8,8 @@ vi.mock('three', async importOriginal => {
   const THREE = await importOriginal();
   class Renderer {
     constructor(options) {
-      this.options = options; this.domElement = document.createElement('canvas');
+      this.options = options; this.domElement = options.canvas ?? document.createElement('canvas');
+      this.initialSize = [this.domElement.width, this.domElement.height];
       this.shadowMap = {}; this.info = { programs:[] }; this.calls = [];
       this.capabilities = { getMaxAnisotropy:vi.fn(() => 16) };
       gpu.renderers.push(this);
@@ -44,9 +45,9 @@ describe('the flyout context before the first lifted book', () => {
     const { getBookRenderer, getPresentationBookRenderer } = await import('../../src/js/book-model.js');
     const shared = getBookRenderer(), presentation = getPresentationBookRenderer();
     expect(shared.calls).toEqual([]);
-    expect(presentation.calls).toEqual([['setSize', 1, 1, false]]);
+    expect(presentation.initialSize).toEqual([1, 1]);
     expect([presentation.domElement.width, presentation.domElement.height]).toEqual([1, 1]);
-    expect(getPresentationBookRenderer()).toBe(presentation); expect(presentation.calls).toHaveLength(1);
+    expect(getPresentationBookRenderer()).toBe(presentation); expect(presentation.calls).toEqual([]);
   });
 
   it('enables anisotropy in the idle preparation and uploads no texture, not even a saved studio', async () => {
@@ -55,7 +56,7 @@ describe('the flyout context before the first lifted book', () => {
     const { prepareBookPresentation, getPresentationBookRenderer } = await import('../../src/js/book-model.js');
     expect(await prepareBookPresentation(new THREE.Group(), async () => {})).toBe(true);
     const presentation = getPresentationBookRenderer();
-    expect(presentation.calls.map(([name]) => name)).toEqual(['setSize', 'compile']);
+    expect(presentation.calls.map(([name]) => name)).toEqual(['compile']);
     expect(presentation.capabilities.getMaxAnisotropy).toHaveBeenCalledOnce();
   });
 });

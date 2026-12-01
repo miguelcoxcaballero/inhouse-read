@@ -14,10 +14,12 @@ const THROTTLE = Number(process.env.PERF_THROTTLE || 4);
 const DRAG_THROTTLE = Number(process.env.PERF_DRAG_THROTTLE || 1);
 const SHELF = process.env.PERF_SHELF || 'walnut';
 const FRAMES = Number(process.env.PERF_FRAMES || 150);
+const DPR = Number(process.env.PERF_DPR || 1);
+const DRAG_SAMPLES = Number(process.env.PERF_DRAG_SAMPLES || 1);
 const ROUNDS = Number(process.env.PERF_ROUNDS || 3);
 const SCENARIOS = (process.env.PERF_SCENARIOS || 'scroll,drag,turn').split(',');
 const PREFIX = 'perf:book:';
-test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, deviceScaleFactor:1 });
+test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, deviceScaleFactor:DPR });
 
 async function seed(page, mode) {
   await page.addInitScript(({ mode, shelf }) => {
@@ -170,14 +172,16 @@ const scenarios = {
     expect(point).not.toBeNull();
     await page.mouse.move(point.x, point.y); await page.mouse.down();
     await expect(page.locator(`[data-book-id="${point.id}"]`)).toHaveClass(/is-lifted/);
-    await page.evaluate(async ({ x, y, id, frames }) => {
+    await page.evaluate(async ({ x, y, id, frames, samples }) => {
       const node = document.querySelector(`[data-book-id="${id}"]`);
       for (let frame = 1; frame <= frames; frame++) {
-        node.dispatchEvent(new PointerEvent('pointermove', { pointerId:1, pointerType:'mouse', buttons:1,
-          clientX:x + Math.sin(frame / 12) * 40, clientY:y, bubbles:true, cancelable:true }));
+        for (let sample = 1; sample <= samples; sample++) {
+          node.dispatchEvent(new PointerEvent('pointermove', { pointerId:1, pointerType:'mouse', buttons:1,
+            clientX:x + Math.sin((frame - 1 + sample / samples) / 12) * 40, clientY:y, bubbles:true, cancelable:true }));
+        }
         await new Promise(resolve => requestAnimationFrame(resolve));
       }
-    }, { ...point, frames:FRAMES });
+    }, { ...point, frames:FRAMES, samples:DRAG_SAMPLES });
     await page.mouse.up();
   },
   // The turn between the frontal and the diagonal view and back.
@@ -225,6 +229,7 @@ test('scene frame cost', async ({ page }) => {
 // Written after every scenario, so a later failure keeps the measurements already taken.
 async function save(results) {
   const report = { date:new Date().toISOString(), books:BOOKS, shelf:SHELF, throttle:THROTTLE, dragThrottle:DRAG_THROTTLE, framesPerScenario:FRAMES,
+    devicePixelRatio:DPR, dragSamplesPerFrame:DRAG_SAMPLES,
     scope:'main-thread CPU of requestAnimationFrame callbacks and sampled profile, software GL, shared 4-core host', results };
   if (process.env.PERF_OUT) await writeFile(process.env.PERF_OUT, JSON.stringify(report, null, 1) + '\n');
 }

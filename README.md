@@ -1,5 +1,11 @@
 # inhouse read
 
+## 1.8.16 — Movimiento 3D a resolución nativa
+
+El arrastre agrupa las muestras del puntero por fotograma. La física
+mantiene sus pasos de 120 Hz sin acumular trabajo tras un salto, y el
+desplazamiento en los bordes conserva su velocidad en pantallas rápidas.
+
 ## 1.8.15 — Estantería a resolución de pantalla
 
 La estantería 3D del móvil mantiene la densidad de la pantalla en reposo y

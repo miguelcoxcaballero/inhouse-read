@@ -565,13 +565,13 @@ export function getBookRenderer() {
 export function getPresentationBookRenderer() {
   if (!globalThis.WebGLRenderingContext && !globalThis.WebGL2RenderingContext) return null;
   if (!presentationRenderer) {
-    const studio = createStudioRenderer(true);
+    // Size the canvas before opening GL. Resizing an already initialized
+    // buffer can wait on GPU work from the shelf's other context.
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const studio = createStudioRenderer(true, canvas);
     if (!studio) return null;
     presentationRenderer = studio.renderer;
-    // A new canvas holds the browser's 300 × 150 buffer: the first flight would then grow it in two steps (its
-    // width at 150 rows, then its height), each a reallocation of the antialiased buffers. One pixel, as the idle
-    // release leaves it: every draw, repaint and capture sizes the frame before rendering.
-    presentationRenderer.setSize?.(1, 1, false);
   }
   return presentationRenderer;
 }

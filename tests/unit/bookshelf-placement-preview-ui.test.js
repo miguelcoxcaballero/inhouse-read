@@ -4,7 +4,7 @@ import { afterEach,beforeAll,beforeEach,describe,expect,it,vi } from 'vitest';
 import { renderBookshelf } from '../../src/js/bookshelf.js';
 import { canAdoptShelfMetadata } from '../../src/js/shelf-metadata-records.js';
 
-const observed=vi.hoisted(()=>({core:null,calls:0,live:0,prepared:[],disposed:0,layout:null,previews:[],adoptions:0}));
+const observed=vi.hoisted(()=>({core:null,calls:0,live:0,prepared:[],disposed:0,layout:null,previews:[],adoptions:0,physical:false,dropSamples:[]}));
 vi.mock('../../src/js/rust-core.js',async original=>({...await original(),getRustCore:()=>observed.core}));
 vi.mock('../../src/js/shelf-placement-wasm.js',async original=>{
   const actual=await original();return{...actual,createShelfPlacementSession(objects,options){
@@ -18,7 +18,8 @@ vi.mock('../../src/js/bookshelf-scene.js',()=>({createBookshelfScene(layout){
   observed.layout=layout;
   const hit=()=>observed.layout.entries.find(entry=>entry.book)?.node;
   return{getObjectAtPoint:hit,getBookAtPoint:hit,getBookPose:()=>null,
-    getDropPosition:(x)=>({shelf:1,x:Math.max(0,Math.min(1,x/390))}),
+    get physicalPlacement(){return observed.physical;},
+    getDropPosition(x){observed.dropSamples.push(x);return {shelf:1,x:Math.max(0,Math.min(1,x/390))};},
     setDropPosition(){},setTrashHover(){},previewPlacements(objects,key){if(objects)observed.previews.push({objects,key});},
     updateLayout(next){observed.layout=next;},updateEntry(){},flush:()=>false,dispose(){},
     getInspectionZoom:()=>1,getInspectionView:()=>({zoom:1,panX:0,panY:0,width:390,height:844,centerX:195,centerY:422}),
@@ -55,6 +56,7 @@ beforeAll(async()=>{core=(await WebAssembly.instantiate(readFileSync(resolve('sr
 beforeEach(async()=>{
   vi.useFakeTimers();localStorage.clear();localStorage.setItem('inhouse-read-shelf-plants','[]');localStorage.setItem('inhouse-read-shelf-lamps','[]');
   observed.calls=observed.live=observed.disposed=observed.adoptions=0;observed.prepared=[];observed.previews=[];observed.layout=null;
+  observed.physical=false;observed.dropSamples=[];
   observed.core={...core,alloc_f64(n){const p=core.alloc_f64(n);if(p)observed.live+=n*8;return p;},
     free_f64(p,n){core.free_f64(p,n);observed.live-=n*8;},shelf_place(...args){observed.calls++;return core.shelf_place(...args);}};
   vi.stubGlobal('WebGLRenderingContext',function(){});vi.stubGlobal('WebGL2RenderingContext',undefined);
@@ -73,6 +75,19 @@ afterEach(()=>{
   if(visualViewport)Object.defineProperty(window,'visualViewport',visualViewport);else delete window.visualViewport;
 });
 describe('actual bookshelf drag preview session lifecycle',()=>{
+  it('uses the last pointer sample once per 3D frame and resolves a release before the next frame',async()=>{
+    observed.physical=true;
+    await begin();
+    for(const x of [120,140,160])pointer('pointermove',{x});
+    expect(observed.dropSamples).toEqual([]);
+    frame();
+    expect(observed.dropSamples).toEqual([160]);
+    pointer('pointermove',{x:180});
+    pointer('pointerup',{x:200});
+    expect(observed.dropSamples).toEqual([160,200]);
+    frame();
+    expect(observed.dropSamples).toEqual([160,200]);
+  });
   it('reuses one owned session after two direct previews and disposes it on pointer cancellation',async()=>{
     // The JavaScript twin of the placement is gone: a direct preview now runs the kernel too (two
     // calls each, counted from the calls the initial layout already made), and the owned session
