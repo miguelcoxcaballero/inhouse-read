@@ -90,3 +90,42 @@ test('a finger flick coasts and a fresh touch stops it without losing the fitted
   await switchShelfView(page, 'spine');
   await expect(canvas).toHaveAttribute('data-inspection-zoom','1.0000');
 });
+
+test('a zoom with an invalidated room uses the moving resolution and restores the sharp frame on release',async ({page})=>{
+  test.setTimeout(60_000);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.addInitScript(()=>{
+    localStorage.setItem('inhouse-read-shelf-view','isometric');
+    localStorage.setItem('inhouse-read-shelf-type','baggebo');
+    localStorage.setItem('inhouse-read-shelf-plants','[]');
+  });
+  await page.goto('/');
+  const scene=page.locator('.ihr-bookshelf-scene');
+  await expect(scene).toHaveAttribute('data-native-room-presentation','true');
+  await expect(scene).toHaveAttribute('data-animating','false');
+
+  const samples=await scene.evaluate(async canvas=>{
+    const scroller=canvas.closest('.ihr-bookshelf__scroll'), bounds=canvas.getBoundingClientRect();
+    const x=bounds.left+bounds.width/2, y=bounds.top+120;
+    const event=(type,id,offset)=>scroller.dispatchEvent(new PointerEvent(type,{
+      bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,clientX:x+offset,clientY:y
+    }));
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    event('pointerdown',1,-50);event('pointerdown',2,50);
+    // Theme changes invalidate the saved pixels while the contacts remain down.
+    const samples=[];
+    for(let i=0;i<3;i++){
+      document.documentElement.dataset.theme=i%2?'light':'dark';
+      event('pointermove',1,-80-i*10);event('pointermove',2,80+i*10);
+      await frame();
+      samples.push({ratio:canvas.dataset.movingPaint,moving:canvas.dataset.inspectionMoving});
+    }
+    event('pointerup',1,-100);event('pointerup',2,100);
+    return samples;
+  });
+  expect(samples).toContainEqual({ratio:'1',moving:'true'});
+  await expect(scene).toHaveAttribute('data-inspection-moving','false');
+  await expect(scene).toHaveAttribute('data-inspection-zoom','2.0000');
+  await expect(scene).toHaveAttribute('data-native-room-presentation','true');
+  await expect(scene).not.toHaveAttribute('data-moving-paint','1');
+});

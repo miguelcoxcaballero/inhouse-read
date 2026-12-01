@@ -37,7 +37,7 @@ describe('extractShellSignature', () => {
 })
 
 describe('checking the deployed app at launch', () => {
-  let location, listeners
+  let location, listeners, intervalCheck
   async function start(latestHtml, options = {}) {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok:true, text:async () => latestHtml })))
     const { initContentFreshnessChecks } = await import('../../src/js/content-freshness.js')
@@ -49,6 +49,7 @@ describe('checking the deployed app at launch', () => {
     vi.resetModules()
     document.documentElement.innerHTML = deployed('main-AAA.js')
     Object.defineProperty(document, 'visibilityState', { value:'visible', configurable:true })
+    vi.stubGlobal('navigator', { serviceWorker:{ controller:{} }, onLine:true })
     sessionStorage.clear()
     location = { href:`${site}?inhouse_app=1&t=1`, reload:vi.fn() }
     listeners = []
@@ -56,7 +57,7 @@ describe('checking the deployed app at launch', () => {
     vi.spyOn(window, 'addEventListener').mockImplementation((type, callback, options) => {
       listeners.push([type, callback, options]); return add(type, callback, options)
     })
-    vi.spyOn(globalThis, 'setInterval').mockImplementation(() => 0)
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(callback => { intervalCheck = callback; return 0 })
   })
   afterEach(() => {
     for (const [type, callback, options] of listeners) window.removeEventListener(type, callback, options)
@@ -77,6 +78,35 @@ describe('checking the deployed app at launch', () => {
   it('stays on the shelf when it already is the deployed app', async () => {
     await start(deployed('main-AAA.js'))
     expect(location.reload).not.toHaveBeenCalled()
+  })
+
+  it('does not request the document again on an uncontrolled launch', async () => {
+    vi.stubGlobal('navigator', { serviceWorker:{ controller:null }, onLine:true })
+    vi.stubGlobal('fetch', vi.fn())
+    const { initContentFreshnessChecks } = await import('../../src/js/content-freshness.js')
+    expect(initContentFreshnessChecks({ location }).reloading()).toBe(false)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('checks again when idle and never reloads if the shelf became busy during the request', async () => {
+    let idle = false, answer
+    await start(deployed('main-AAA.js'), { isIdle:() => idle })
+    fetch.mockClear().mockImplementation(() => new Promise(resolve => { answer = resolve }))
+
+    await intervalCheck()
+    expect(fetch).not.toHaveBeenCalled()
+
+    idle = true
+    const pending = intervalCheck()
+    idle = false
+    answer({ ok:true, text:async () => deployed('main-BBB.js') })
+    await pending
+    expect(location.reload).not.toHaveBeenCalled()
+
+    idle = true
+    fetch.mockResolvedValue({ ok:true, text:async () => deployed('main-BBB.js') })
+    await intervalCheck()
+    expect(location.reload).toHaveBeenCalledOnce()
   })
 
   it('leaves a newer deploy for the next resume once the shelf has been touched', async () => {

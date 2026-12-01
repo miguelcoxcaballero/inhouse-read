@@ -564,20 +564,28 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if(nativeRoomDisplay.output && !nativeFrameCache.validFrame(nativeRoomDisplay.frame))return false;
     if(frame.physical && !nativeRoomDisplay.output && !nativeFrameCache.validFrame(frame))return false;
     if(![logical.left,logical.top].every(value=>Number.isFinite(value) && (frame.physical || Number.isInteger(value*frame.ratio))))return false;
-    Object.assign(nativeRoomClip.style,{left:`${logical.left-bounds.left}px`,top:`${logical.top-bounds.top}px`,
-      width:`${sceneWidth}px`,height:`${sceneView.viewportHeight}px`,display:'block'});
+    const clipStyle=nativeRoomClip.style;
+    const left=`${logical.left-bounds.left}px`, top=`${logical.top-bounds.top}px`;
+    const width=`${sceneWidth}px`, height=`${sceneView.viewportHeight}px`;
+    if(clipStyle.left!==left)clipStyle.left=left;
+    if(clipStyle.top!==top)clipStyle.top=top;
+    if(clipStyle.width!==width)clipStyle.width=width;
+    if(clipStyle.height!==height)clipStyle.height=height;
+    if(clipStyle.display!=='block')clipStyle.display='block';
     // This same canvas has become the room, so book-only diagnostics no
     // longer describe its actual output or its semantic owner.
     if (nativeInsertionMetadataOwner) {
       delete node.dataset.insertionDepth; delete node.dataset.returnProgress;
       nativeInsertionMetadataOwner = null;
     }
-    node.className='ihr-bookshelf-native-room-canvas';node.setAttribute('aria-hidden','true');
+    if(node.className!=='ihr-bookshelf-native-room-canvas')node.className='ihr-bookshelf-native-room-canvas';
+    if(node.getAttribute('aria-hidden')!=='true')node.setAttribute('aria-hidden','true');
     // A fractional room retains the original complete framebuffer. Clip its
     // overscan in CSS instead of introducing a second texture resample.
-    node.style.cssText=frame.physical || margin && wholeFrameAligned(frame,margin)?
+    const canvasStyle=frame.physical || margin && wholeFrameAligned(frame,margin)?
       `position:absolute;pointer-events:none;left:${-margin}px;top:${-margin}px;width:${frame.width}px;height:${frame.height}px`:
       `position:absolute;pointer-events:none;left:0px;top:0px;width:${frame.width-margin*2}px;height:${frame.height-margin*2}px`;
+    if(node.getAttribute('style')!==canvasStyle)node.setAttribute('style',canvasStyle);
     if(node.parentNode!==nativeRoomClip)nativeRoomClip.append(node);
     return true;
   }
@@ -2146,7 +2154,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     sceneView.shadowBounds(NO_NUMBERS, NO_NUMBERS, shadowOut);
     shadowBounds.min.set(shadowOut[0], shadowOut[1], shadowOut[2]); shadowBounds.max.set(shadowOut[3], shadowOut[4], shadowOut[5]);
     // Scrolling creates and releases culled models: those change the casters.
-    const shadowMotion = furnitureMoving || shelfMoving || trashMoving;
+    const inspectionMoving = sceneView.moving;
+    const shadowMotion = furnitureMoving || shelfMoving || trashMoving || inspectionMoving;
     const shadowRefresh = lighting.update({ width:sceneWidth, viewportHeight:viewSizes[0], scroll, depth, bounds:shadowBounds,
       dirty:contentDirty, moving:shadowMotion, transform:furniture.matrixWorld,
       forceRefit:sceneView.takeRefit() });
@@ -2163,7 +2172,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // at every usual ratio (1, 1.25, 1.5, 2, 2.5), so it is shown uncomposed.
       // Whether the painted room is kept for the fingers (8) and as the fitted overview (16) is decided
       // with its size, from what the view knows (rust-ui/src/scene_plan.rs).
-      sceneView.paintPlan((inspectionContext && !furnitureMoving && !moving && !shelfMoving && !trashMoving && !overlayInsertion ? 1 : 0) |
+      sceneView.paintPlan((inspectionContext && !shadowMotion && !moving && !overlayInsertion ? 1 : 0) |
         (inspectionOverviewContext && !(held & 32) ? 2 : 0), ratio, frameLayout.canvas ? frameLayout.canvas.left : NaN,
         frameLayout.canvas ? frameLayout.canvas.top : NaN, captureOut);
       const margin = captureOut[0], renderWidth = captureOut[1], renderHeight = captureOut[2], grid = captureOut[3];
@@ -2179,7 +2188,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // A moving room is drawn inside the framebuffer it already has, on a phone at a lower ratio
       // (rust-ui/src/scene_plan.rs movingPaint); the settled frame below is unchanged.
       if ((nativeCaptureAligned || nativeCapturePhysical) && !cacheInspection && !overlayInsertion && !(held & 8) &&
-        (furnitureMoving || moving || shelfMoving || trashMoving) && paintMoving(renderWidth, renderHeight, ratio)) return;
+        (shadowMotion || moving) && paintMoving(renderWidth, renderHeight, ratio)) return;
       // DPR and size change together, without full intermediate buffers.
       configureNativeRendererSize(renderer, renderWidth, renderHeight, ratio, rendererSize, true, true, 'bounded');
       // Fractional legacy captures keep Three's original viewport rounding.
@@ -2260,7 +2269,10 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // room pixels, so the fallback explicitly makes that output visible.
       if(!nativeFrame)canvas.style.opacity='';
       if(nativeFrame) {
-        if(margin && !repaintNativeRoom())throw new Error('Native room cannot preserve its visible pixels');
+        // CSS clips a physical or aligned overscan directly from the frame just drawn.
+        // Only a fractional margin needs a second GPU pass to fit the visible canvas.
+        if(margin && !nativeFrame.physical && !wholeFrameAligned(nativeFrame,margin) && !repaintNativeRoom())
+          throw new Error('Native room cannot preserve its visible pixels');
         const owner=currentNativeRendererPresentation(renderer);
         // Hidden preparation can update the room while the native return still
         // owns the canvas. The broker restores that book after this capture.

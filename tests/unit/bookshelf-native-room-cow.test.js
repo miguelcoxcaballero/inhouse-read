@@ -71,8 +71,9 @@ afterEach(()=>{shelf?.dispose();shelf=null;document.body.innerHTML='';vi.restore
 
 describe('native inspection copy-on-write and visible room presentation',()=>{
   it('captures a fitted fine and overview only once while keeping both exports lazy',()=>{
-    fitted();driver.cache.capture.mockClear();view(1);
+    fitted();driver.cache.capture.mockClear();driver.cache.repaint.mockClear();view(1);
     expect(driver.cache.capture).toHaveBeenCalledTimes(1);
+    expect(driver.cache.repaint).not.toHaveBeenCalled();
     const retained=driver.cache.capture.mock.results[0].value,{fine,overview}=outputs();
     expect(shelf.getNativeRoomBackground().frame).toBe(retained);
     expect(contexts.get(fine).copies).toHaveLength(0);expect(contexts.get(overview).copies).toHaveLength(0);

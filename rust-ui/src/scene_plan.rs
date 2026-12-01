@@ -188,7 +188,8 @@ impl RustScene{
    let (w,h)=(width*drawn,height*drawn);
    is_integer(w)&&is_integer(h)&&w>0.0&&h>0.0&&w<=pixel_width&&h<=pixel_height&&lands(w)&&lands(h)
   };
-  let reduced=if self.width<600.0&&ratio>MOVING_RATIO{MOVING_RATIO}else{ratio};
+  // The framebuffer spans the viewport even when multiple units make the furniture wider.
+  let reduced=if width<600.0&&ratio>MOVING_RATIO{MOVING_RATIO}else{ratio};
   let drawn=if fits(reduced){reduced}else if fits(ratio){ratio}else{return false};
   let (w,h)=(width*drawn,height*drawn);
   let corner=drawn==ratio&&lands(pixel_height-h);

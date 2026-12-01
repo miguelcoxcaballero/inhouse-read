@@ -493,7 +493,7 @@ whenRustShelf(shell => {
 })
 // A newer deploy found at launch reloads only a shelf nobody is using yet.
 deployCheck = initContentFreshnessChecks({ isIdle: () => !app.closingReader && !app.driveUploadsInFlight && !app.shelfRefreshQueued && !app.shelf?.isInteracting &&
-  !document.querySelector('.ihr-flyout') && els.readerScreen.hidden && els.driveModal.hidden &&
+  !document.querySelector('.ihr-flyout, dialog[open], .isu-overlay') && els.readerScreen.hidden && els.driveModal.hidden &&
   document.getElementById('drive-auth-notice').hidden })
 refreshShelf({ immediate:true })
 loadDriveAccountProfile().catch(error => console.warn('No se pudo restaurar la cuenta:', error))

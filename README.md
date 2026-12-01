@@ -1,5 +1,12 @@
 # inhouse read
 
+## 1.8.13 — Estantería 3D más fluida en móvil
+
+El movimiento usa menos píxeles en pantallas estrechas aunque haya varios
+muebles. Si el zoom necesita redibujar el 3D, usa la resolución de movimiento
+hasta soltar los dedos y recupera entonces la nitidez. La comprobación de
+versiones espera a que la estantería esté libre para recargar.
+
 ## 1.8.12 — Dibujos del catálogo en Rust
 
 Los dibujos de lámparas y plantas del catálogo y los tiempos del libro al

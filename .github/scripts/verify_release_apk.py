@@ -8,8 +8,8 @@ import subprocess
 from pathlib import Path
 
 PACKAGE = "com.inhousesoftware.read"
-VERSION_NAME = "1.1.26"
-VERSION_CODE = 39
+VERSION_NAME = "1.1.27"
+VERSION_CODE = 40
 
 
 def certificate(apk, build_tools):

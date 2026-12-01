@@ -142,15 +142,18 @@ export function initContentFreshnessChecks({ isIdle = () => true, location = win
   const launch=freshness.launch()
   const touch = () => launch.touch()
   for (const type of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(type, touch, { capture:true, passive:true, once:true })
-  const atLaunch = () => launch.untouched() && document.visibilityState === 'visible' && isSafeToReload() && isIdle()
+  const canReload = () => document.visibilityState === 'visible' && isSafeToReload() && isIdle()
+  const atLaunch = () => launch.untouched() && canReload()
   // An answer that came in while the app's code was loading is acted on now,
   // before the shelf is built; a later one as soon as it arrives.
   if (typeof deployed?.html === 'string') launch.reloading(openIfNewer(deployed.html, location, atLaunch))
-  else checkContentFreshness({ location, canReload:atLaunch, deployed:deployed?.done }).then(started => { launch.reloading(started) })
-  const check = () => checkContentFreshness({ location })
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') check()
-  })
+  else if (deployed?.done || (navigator.serviceWorker?.controller && navigator.onLine !== false)) {
+    checkContentFreshness({ location, canReload:atLaunch, deployed:deployed?.done }).then(started => { launch.reloading(started) })
+  }
+  const check = () => {
+    if (navigator.onLine !== false && canReload()) return checkContentFreshness({ location, canReload })
+  }
+  document.addEventListener('visibilitychange', check)
   window.addEventListener('focus', check)
   setInterval(check, freshness.interval())
   return { reloading: () => launch.reloading(false) }
