@@ -597,10 +597,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   // current buffer, so a gesture never reallocates it, and on a phone at a lower pixel ratio, scaled up
   // by the replay (rust-ui/src/scene_plan.rs movingPaint). Its own small retained frame is shown through
   // the buffer it was replayed into. False leaves the ordinary paint to the caller, nothing drawn.
+  const canPaintMoving = Boolean(nativeRoomLease) && typeof nativeFrameCache.exactFrame === 'function' &&
+    typeof nativeFrameCache.compose === 'function';
   const movingPlan = new Float64Array(8), nativeMovingSlot = {};
   function paintMoving(width, height, ratio) {
-    if (typeof nativeFrameCache?.exactFrame !== 'function' || typeof nativeFrameCache.compose !== 'function' ||
-      renderer.getPixelRatio?.() !== ratio || renderer.getRenderTarget?.()) return false;
+    if (!canPaintMoving || renderer.getPixelRatio?.() !== ratio || renderer.getRenderTarget?.()) return false;
     const owner = currentNativeRendererPresentation(renderer);
     if (owner && owner !== nativeRoomLease) return false;
     renderer.getSize(rendererSize);
@@ -2154,7 +2155,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     sceneView.shadowBounds(NO_NUMBERS, NO_NUMBERS, shadowOut);
     shadowBounds.min.set(shadowOut[0], shadowOut[1], shadowOut[2]); shadowBounds.max.set(shadowOut[3], shadowOut[4], shadowOut[5]);
     // Scrolling creates and releases culled models: those change the casters.
-    const inspectionMoving = sceneView.moving;
+    const inspectionMoving = canPaintMoving && sceneView.moving;
     const shadowMotion = furnitureMoving || shelfMoving || trashMoving || inspectionMoving;
     const shadowRefresh = lighting.update({ width:sceneWidth, viewportHeight:viewSizes[0], scroll, depth, bounds:shadowBounds,
       dirty:contentDirty, moving:shadowMotion, transform:furniture.matrixWorld,

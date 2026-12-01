@@ -26,11 +26,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BUILDER_PATH = REPO_ROOT / "android" / "html_to_apk_builder.py"
 SOURCE_HTML = REPO_ROOT / ".github" / "android" / "app-loader.html"
 ICON_PATH = REPO_ROOT / "android" / "inhouse-read-logo.png"
+OUTPUT_APK = REPO_ROOT / "inhouse-read-release-v1.1.27.apk"
 APP_NAME = "Inhouse Read"
 PACKAGE_ID = "com.inhousesoftware.read"
 ANDROID_VERSION_NAME = "1.1.27"
 ANDROID_VERSION_CODE = 40
-OUTPUT_APK = REPO_ROOT / f"inhouse-read-release-v{ANDROID_VERSION_NAME}.apk"
 
 
 class Value:
