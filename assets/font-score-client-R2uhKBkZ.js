@@ -1,0 +1,2 @@
+import{a2 as s,a3 as u,a4 as a}from"./main-175SNKpT.js";import"./updater-C8NeUL7h.js";import"./shelf-launch-cache-BtXfJ9J9.js";import"./three-DNdb0SQD.js";const r=()=>new Worker(new URL("/inhouse-read/assets/font-score-worker-C98780Dy.js",import.meta.url),{type:"module"});async function f(t,{factory:e=r,events:n=globalThis}={}){if(e===r&&typeof Worker!="function")return null;const o=s()||await u().catch(()=>null);return o?o.font_score_open(t,e,n,a):null}export{f as openFontScoreJob};
+//# sourceMappingURL=font-score-client-R2uhKBkZ.js.map
