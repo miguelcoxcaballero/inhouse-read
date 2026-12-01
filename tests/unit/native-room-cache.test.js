@@ -61,6 +61,21 @@ describe('GPU retained resolved framebuffer cache',()=>{
     expect(renderer.clearColor.equals(clear)).toBe(true);expect(renderer.clearAlpha).toBe(.7);
     cache.dispose();
   });
+  it('replays a cropped room at physical coordinates without resizing the visible buffer',()=>{
+    const renderer=driver(),cache=createNativeFramebufferCache(renderer);
+    renderer.getContext=()=>({drawingBufferWidth:780,drawingBufferHeight:1688});
+    const frame=cache.capture({},{width:120,height:200,ratio:2,sourceX:20,sourceY:1248});
+    const size=vi.spyOn(renderer,'setSize'),ratio=vi.spyOn(renderer,'setPixelRatio');
+    expect(cache.repaintRegion(frame,{x:20,y:40,width:780,height:1688})).toBe(true);
+    expect(size).not.toHaveBeenCalled();expect(ratio).not.toHaveBeenCalled();
+    expect(renderer.setViewport).toHaveBeenLastCalledWith(0,0,390,844);
+    const {uniforms}=renderer.render.mock.calls[0][0].children[0].material;
+    expect(uniforms.outputSize.value.toArray()).toEqual([780,1688]);
+    expect(uniforms.rect0.value.toArray()).toEqual([20,40,240,400]);
+    expect(cache.repaintRegion(frame,{x:20,y:40,width:779,height:1688})).toBe(false);
+    expect(cache.repaintRegion(frame,{x:20,y:1660,width:780,height:1688})).toBe(false);
+    cache.dispose();
+  });
   it('rejects non-finite layer placement before resizing or drawing',()=>{
     const renderer=driver(),cache=createNativeFramebufferCache(renderer),frame=cache.capture({},
       {x:0,y:0,width:390,height:844,ratio:2});

@@ -90,13 +90,16 @@ export function createNativeFramebufferCache(renderer,{onRestored}={}) {
       frame.physical?frame.pixelHeight/frame.ratio:frame.height);
   }
 
-  function compose(outputFrame, layers) {
+  function compose(outputFrame, layers, keepBuffer = false) {
     const context = readyContext();
     if (!ownedDescriptor(outputFrame) || !context || !Array.isArray(layers)
       || layers.some(layer => !liveTextures.has(layer?.frame?.texture) || layer.frame.generation !== generation)) return false;
     const plan = policy.compose(outputFrame, layers, context, renderer.capabilities?.maxTextureSize);
     if (!plan) return false;
-    configure(outputFrame);
+    if (keepBuffer) {
+      const ratio = renderer.getPixelRatio();
+      renderer.setViewport(0, 0, outputFrame.width / ratio, outputFrame.height / ratio);
+    } else configure(outputFrame);
     uniforms.outputSize.value.set(outputFrame.width,outputFrame.height);
     uniforms.outputOrigin.value.set(outputFrame.x||0,outputFrame.y||0);
     for (let i=0;i<MAX_LAYERS;i++) {
@@ -130,6 +133,21 @@ export function createNativeFramebufferCache(renderer,{onRestored}={}) {
   function repaint(frame) {
     if(!validFrame(frame))return false;
     return compose(frame,[{frame,x:frame.x,y:frame.y,scale:1}]);
+  }
+
+  // Replay a cropped room in its original drawing buffer for a lazy export.
+  // The composition uses physical pixel coordinates while Three keeps its
+  // logical size and DPR. The room's CSS clip hides the cleared gutter.
+  function repaintRegion(frame, region) {
+    const node = renderer.domElement, context = readyContext();
+    const {x,y,width,height} = region;
+    if (!validFrame(frame) || renderer.getRenderTarget?.() || !context ||
+      width !== node.width || height !== node.height ||
+      x < 0 || y < 0 || x + frame.pixelWidth > width || y + frame.pixelHeight > height ||
+      width !== context.drawingBufferWidth || height !== context.drawingBufferHeight) return false;
+    const pixels = {width,height,ratio:1};
+    const layer = {texture:frame.texture,generation:frame.generation,width:frame.pixelWidth,height:frame.pixelHeight,ratio:1};
+    return compose(pixels,[{frame:layer,x,y,scale:1}],true);
   }
 
   function releaseSlot(slot) {
@@ -174,5 +192,5 @@ export function createNativeFramebufferCache(renderer,{onRestored}={}) {
     renderer.getContext().flush?.();
     return prepareProgramUniforms(renderer, [material], { idle, current:active });
   }
-  return {capture,repaint,compose,releaseSlot,releaseUnusedSlots,dispose,exactFrame,validFrame,prepare,prepareUniforms};
+  return {capture,repaint,repaintRegion,compose,releaseSlot,releaseUnusedSlots,dispose,exactFrame,validFrame,prepare,prepareUniforms};
 }

@@ -191,4 +191,42 @@ test('keeps screen-density pixels through the animated shelf turn',async ({page}
   expect(samples.filter(sample=>sample.moving).length).toBeGreaterThan(1);
   expect(samples.every(sample=>sample.density>=3)).toBe(true);
 });
+
+test('reuses the full-density framebuffer when turning to the front and back',async ({page})=>{
+  test.setTimeout(90_000);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.addInitScript(()=>{
+    localStorage.setItem('inhouse-read-shelf-type','baggebo');
+    localStorage.setItem('inhouse-read-shelf-view','isometric');
+    localStorage.setItem('inhouse-read-shelf-plants','[]');
+  });
+  await page.goto('/');
+  const scene=page.locator('.ihr-bookshelf-scene');
+  await expect(scene).toHaveAttribute('data-native-room-presentation','true');
+  await expect(scene).toHaveAttribute('data-view-progress','1');
+  await expect(scene).toHaveAttribute('data-inspection-snapshot-resolution',/\[/);
+  await expect(scene).toHaveAttribute('data-animating','false');
+  const room=page.locator('.ihr-bookshelf-native-room-canvas');
+  await room.evaluate(canvas=>{
+    const sizes=[];
+    new MutationObserver(records=>sizes.push(...records.map(record=>record.attributeName)))
+      .observe(canvas,{attributes:true,attributeFilter:['width','height']});
+    window.turnBuffer={canvas,sizes};
+  });
+  for(const [mode,progress] of [['spine','0'],['isometric','1']]){
+    await switchShelfView(page,mode);
+    await expect(scene).toHaveAttribute('data-view-progress',progress,{timeout:30_000});
+    await expect(scene).toHaveAttribute('data-animating','false');
+    const alpha=await scene.evaluate(canvas=>canvas.getContext('2d').getImageData(canvas.width>>1,canvas.height>>1,1,1).data[3]);
+    expect(alpha).toBeGreaterThan(0);
+    const state=await room.evaluate(canvas=>{
+      const bounds=canvas.getBoundingClientRect();
+      return {sameCanvas:canvas===window.turnBuffer.canvas,sizes:window.turnBuffer.sizes,
+        density:Math.min(canvas.width/bounds.width,canvas.height/bounds.height)};
+    });
+    expect(state.sameCanvas).toBe(true);
+    expect(state.density).toBeGreaterThanOrEqual(3);
+    expect(state.sizes,mode).toEqual([]);
+  }
+});
 });

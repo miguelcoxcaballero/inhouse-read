@@ -1,5 +1,10 @@
 # inhouse read
 
+## 1.8.19 — Giros sin redimensionar el lienzo
+
+Las vistas frontal y diagonal reutilizan el lienzo nativo al alternar
+entre ellas y mantienen la densidad de pantalla.
+
 ## 1.8.18 — Colocación precisa en la estantería
 
 El límite de recuperación de la física se aplica a los arrastres continuos
