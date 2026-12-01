@@ -1,5 +1,10 @@
 # inhouse read
 
+## 1.8.17 — Arrastre fluido y caída estable
+
+La física prioriza el gesto mientras se mueve la estantería y recupera su
+ritmo habitual al soltar el libro para que los objetos se asienten.
+
 ## 1.8.16 — Movimiento 3D a resolución nativa
 
 El arrastre agrupa las muestras del puntero por fotograma. La física

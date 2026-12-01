@@ -644,15 +644,18 @@ impl RustBookGravity {
   let mut elapsed=self.last.map_or(1.0/60.0,|t|((now-t)/1000.0).clamp(0.0,1.0));self.last=Some(now);
   if !was_active&&(changed||!disturbed.is_empty()){self.carry=0.0;elapsed=elapsed.min(1.0/60.0);}
   self.carry=(self.carry+elapsed).min(1.0);
-  let active_count=self.books.values().filter(|b|self.world.bodies[b.handle].is_dynamic()&&!self.world.bodies[b.handle].is_sleeping()).count().max(1);
-  let budget=(1200/active_count).clamp(6,120);
+  let interactive=live_frame&&(any_held||scene.moving()||scene.turning()||scene.reordering());
+  let budget=if interactive{LIVE_STEPS}else{
+   let active_count=self.books.values().filter(|b|self.world.bodies[b.handle].is_dynamic()&&!self.world.bodies[b.handle].is_sleeping()).count().max(1);
+   (1200/active_count).clamp(6,120)
+  };
   let step_time=DT as f64;
   let due=(self.carry/step_time).floor() as usize;
-  // Keep the 120 Hz contact step. A delayed on-screen frame can otherwise
-  // spend the next frame catching up, accumulating even more overdue steps.
-  // Keep fractional time and let active bodies finish on subsequent frames.
-  let steps=if reduced||warming{1200}else if live_frame{due.min(budget.min(LIVE_STEPS))}else{due.min(budget)};
-  if reduced||warming{self.carry=0.0;}else{self.carry-=if live_frame{due}else{steps} as f64*step_time;}
+  // Keep the 120 Hz contact step. For gestures, discard overdue whole steps
+  // so a delayed frame never makes the next pointer sample wait for them.
+  // Once input ends, let contacts settle using their usual simulation budget.
+  let steps=if reduced||warming{1200}else{due.min(budget)};
+  if reduced||warming{self.carry=0.0;}else{self.carry-=if interactive{due}else{steps} as f64*step_time;}
   let warm_start=if warming{js_sys::Date::now()}else{0.0};
   let starts:BTreeMap<Vec<u16>,Vector>=self.books.iter().filter(|(_,b)|b.held).map(|(k,b)|(k.clone(),self.world.bodies[b.handle].translation())).collect();
   let before:BTreeMap<Vec<u16>,(Vector,Rotation)>=self.books.iter().map(|(k,b)|(k.clone(),(self.world.bodies[b.handle].translation(),*self.world.bodies[b.handle].rotation()))).collect();
