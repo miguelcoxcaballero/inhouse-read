@@ -22,6 +22,35 @@ function entry(next){
 }
 const plain=poses=>poses.map(row=>row.map(value=>typeof value==='number'?Object.is(value,-0)?'-0':Number.isNaN(value)?'NaN':value.toString():value));
 
+it('paints an independent remote object during a local drag and never echoes its pose', () => {
+ const view=new rust.RustScene(600,1200,600,250,false,false,0);
+ const remote=new rust.RustRoomMotion(),transition=new rust.RustRoomTransition();
+ const motion=createSceneMotionFrame(rust,motionKey),scene=createSceneEntryFrame(rust);
+ const entries=['local','remote'].map((id,index)=>({row:-1,shelf:0,book:{driveFileId:id},x:100+index*300}));
+ try {
+  scene.bind(entries,true);
+  motion.prepare(entries,[{left:0,bottom:300}],600,1000);
+  motion.native.setParallelMoves(true);
+  entries.forEach((entry,index)=>{
+   scene.state.set([entry.x,220,150,160,20,0],index*S+23);
+   scene.state[index*S+40]=20;
+  });
+  view.beginEntries(0,false,1,new Float64Array([0,0,0,1]),1,600,0,44);
+  scene.poses(motion.native,view,remote,transition,0,false);
+  scene.motionRest(motion);
+  scene.motionBegin();
+  scene.state[2]=6;
+  scene.state[3]=16;
+  expect(remote.receive({from:'other',gesture:'drag',sequence:1,phase:'frame',shelfType:'walnut',
+   poses:[['book:drive:local',0,.19,.09,0,0,0,0,1,1],['book:drive:remote',0,.42,.09,0,0,0,0,1,1]]},16)).toBe(true);
+  view.beginEntries(16,false,1,new Float64Array([0,0,0,1]),1,600,0,44);
+  scene.poses(motion.native,view,remote,transition,16,true);
+  expect(scene.output[0]&2).toBe(0);
+  expect(scene.output[ENTRY_OUTPUT]&2).toBe(2);
+  expect(scene.motionPoses(motion).map(p=>p[0])).toEqual(['book:drive:local']);
+ } finally { scene.free();motion.free();view.free();remote.free();transition.free(); }
+});
+
 for(const seed of [1,2,3,4,5,6])it(`publishes the frozen bookkeeping's rows (session ${seed})`,()=>{
  const next=random(seed*7919);serial=0;
  const sceneView=new rust.RustScene(600,1200,600,250,false,false,0),roomMotion=new rust.RustRoomMotion(),roomTransition=new rust.RustRoomTransition();

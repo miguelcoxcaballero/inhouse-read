@@ -1,5 +1,13 @@
 # inhouse read
 
+## 1.9.0 — Nuevo renderizado de la sala y arrastres simultáneos
+
+En movimiento, la estantería presenta el fotograma desde su búfer nativo.
+Las copias quedan para los casos que necesitan guardar una vista, como
+cuando el lector va a reutilizar el mismo contexto.
+Los gestos en directo se aplican por objeto, de modo que dos dispositivos
+de la misma sala pueden mover libros distintos a la vez.
+
 ## 1.8.19 — Giros sin redimensionar el lienzo
 
 Las vistas frontal y diagonal reutilizan el lienzo nativo al alternar

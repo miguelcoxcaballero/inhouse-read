@@ -142,7 +142,8 @@ pub fn shelf_apply_room_pose(state:JsValue)->Result<bool,JsValue>{
 }
 #[wasm_bindgen]
 pub fn shelf_apply_live_room_motion(state:JsValue,packet:JsValue)->Result<bool,JsValue>{
- if ["destroyed","busy","session","dragSession","returnMotion","trashRemoval","arranging"].iter().any(|key|gb(&state,key)){return Ok(false);}
+ // Live poses are previews, not durable checkpoints. A drag no longer owns the whole shelf.
+ if ["destroyed","busy","session","returnMotion","trashRemoval"].iter().any(|key|gb(&state,key)){return Ok(false);}
  Ok(method_opt(&get(&state,"shelfScene"),"applyLiveRoomMotion",&[&packet])?.is_some_and(|v|truthy(&v)))
 }
 #[wasm_bindgen]

@@ -209,9 +209,12 @@ test('reuses the full-density framebuffer when turning to the front and back',as
   const room=page.locator('.ihr-bookshelf-native-room-canvas');
   await room.evaluate(canvas=>{
     const sizes=[];
+    const gl=canvas.getContext('webgl2'), copy=gl.copyTexSubImage2D.bind(gl);
+    const buffer={canvas,sizes,copies:0};
+    gl.copyTexSubImage2D=(...args)=>{buffer.copies++;return copy(...args);};
     new MutationObserver(records=>sizes.push(...records.map(record=>record.attributeName)))
       .observe(canvas,{attributes:true,attributeFilter:['width','height']});
-    window.turnBuffer={canvas,sizes};
+    window.turnBuffer=buffer;
   });
   for(const [mode,progress] of [['spine','0'],['isometric','1']]){
     await switchShelfView(page,mode);
@@ -221,12 +224,13 @@ test('reuses the full-density framebuffer when turning to the front and back',as
     expect(alpha).toBeGreaterThan(0);
     const state=await room.evaluate(canvas=>{
       const bounds=canvas.getBoundingClientRect();
-      return {sameCanvas:canvas===window.turnBuffer.canvas,sizes:window.turnBuffer.sizes,
+      return {sameCanvas:canvas===window.turnBuffer.canvas,sizes:window.turnBuffer.sizes,copies:window.turnBuffer.copies,
         density:Math.min(canvas.width/bounds.width,canvas.height/bounds.height)};
     });
     expect(state.sameCanvas).toBe(true);
     expect(state.density).toBeGreaterThanOrEqual(3);
     expect(state.sizes,mode).toEqual([]);
+    if(mode==='spine')expect(state.copies).toBe(0);
   }
 });
 });

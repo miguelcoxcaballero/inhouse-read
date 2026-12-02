@@ -57,6 +57,7 @@ pub fn current_native_renderer_presentation(renderer:JsValue)->JsValue{let owner
 #[wasm_bindgen]
 pub fn with_renderer_presentation(renderer:JsValue,consumer:JsValue,draw_task:JsValue)->Result<JsValue,JsValue>{
  let owner=owner_of(&renderer);
+ if truthy(&owner)&&owner!=consumer{method_opt(&owner,"beforeBorrow",&[])?;}
  let outcome=(||->Result<JsValue,JsValue>{
   let result=call(&draw_task,"drawTask",&[])?;
   if truthy(&result)&&read(&result,"then")?.is_function(){return Err(js_sys::TypeError::new("Renderer paint tasks must be synchronous").into());}

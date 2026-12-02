@@ -180,7 +180,11 @@ impl RustSceneEntryFrame{
    for (bits,value) in held.iter_mut().zip(&output[26..42]){*bits=value.to_bits();}
    let mut rect=[0u64;7];
    for (bits,value) in rect.iter_mut().zip(&output[58..65]){*bits=value.to_bits();}
-   let flags=place_entry(index,input,output,&room,motion_frame,scene,motion,transition,now,arranging);
+   // A local hand and its affected neighbours own only these objects. The
+   // same scene can sample another actor's independent objects this frame.
+   let local=arranging&&(!motion_frame.parallel_moves||row[2] as u32&6!=0||active||
+    self.affected.get(motion_frame.id(index) as usize)==Some(&true));
+   let flags=place_entry(index,input,output,&room,motion_frame,scene,motion,transition,now,local);
    let matrix_changed=fresh||held.iter().zip(&output[26..42]).any(|(bits,value)|*bits!=value.to_bits());
    let rect_changed=fresh||rect.iter().zip(&output[58..65]).any(|(bits,value)|*bits!=value.to_bits());
    // A settled, visible book or plant is drawn at the quality its projection chose. The host is
@@ -256,6 +260,7 @@ impl RustSceneEntryFrame{
   self.published.clear();
   for (index,row) in self.state.chunks_exact(STATE).enumerate(){
    if row[LOCAL_KEY]==0.0{continue;}
+   if motion_frame.parallel_moves&&row[LIVE] as u32&2!=0{continue;}
    let (key,id)=(row[LOCAL_KEY] as usize,motion_frame.id(index) as usize);
    let local=&row[LOCAL..LOCAL+9];
    let rested=self.rest_generation!=0&&self.rest_stamp.get(id)==Some(&self.rest_generation);

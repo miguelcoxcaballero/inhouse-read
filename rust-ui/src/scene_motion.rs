@@ -9,11 +9,14 @@ pub struct RustSceneMotionFrame {
  keys:Vec<Option<String>>, ids:Vec<u32>, shelves:Vec<f64>, rows:Vec<f64>,
  input:Box<[f64;10]>, output:Box<[f64;25]>,
  frame_now:u64, frame_arranging:bool, remote_active:bool, transition_active:bool,
+ pub(super) parallel_moves:bool,
 }
 #[wasm_bindgen]
 impl RustSceneMotionFrame {
  #[wasm_bindgen(constructor)]
- pub fn new()->Self{Self{keys:Vec::new(),ids:Vec::new(),shelves:Vec::new(),rows:Vec::new(),input:Box::new([0.0;10]),output:Box::new([0.0;25]),frame_now:u64::MAX,frame_arranging:false,remote_active:false,transition_active:false}}
+ pub fn new()->Self{Self{keys:Vec::new(),ids:Vec::new(),shelves:Vec::new(),rows:Vec::new(),input:Box::new([0.0;10]),output:Box::new([0.0;25]),frame_now:u64::MAX,frame_arranging:false,remote_active:false,transition_active:false,parallel_moves:false}}
+ #[wasm_bindgen(js_name=setParallelMoves)]
+ pub fn set_parallel_moves(&mut self,enabled:bool){self.parallel_moves=enabled;self.frame_now=u64::MAX;}
  pub fn register(&mut self,keys:&Array,shelves:&[f64]){
   self.keys=keys.iter().map(|key|key.as_string().filter(|key|!key.is_empty())).collect();
   self.shelves.clear();self.shelves.extend_from_slice(shelves);
@@ -53,9 +56,9 @@ impl RustSceneMotionFrame {
  #[allow(clippy::too_many_arguments)]
  pub(super) fn sample_pose(&mut self,index:usize,mut pose:[f64;8],motion:&RustRoomMotion,transition:&mut RustRoomTransition,now:f64,arranging:bool,output:&mut [f64;25])->u32{
   let Some(key)=self.keys.get(index).and_then(|key|key.as_ref())else{return 0;};
-  if index==0||self.frame_now!=now.to_bits()||self.frame_arranging!=arranging{
+  if index==0||self.frame_now!=now.to_bits()||!self.parallel_moves&&self.frame_arranging!=arranging{
    self.frame_now=now.to_bits();self.frame_arranging=arranging;
-   self.remote_active=!arranging&&(now.is_nan()||motion.active(now));
+   self.remote_active=(self.parallel_moves||!arranging)&&(now.is_nan()||motion.active(now));
    self.transition_active=transition.moving(now);
   }
   let shelf=self.shelves.get(index).copied().unwrap_or(0.0);

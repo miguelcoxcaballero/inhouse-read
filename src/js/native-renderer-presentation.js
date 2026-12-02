@@ -44,7 +44,7 @@ const leaseStates = new WeakMap();
  * The lease is a plain object, so its holders compare and annotate it; each
  * method hands the lease itself and its parts to the Rust half.
  */
-export function createNativeRendererPresentation(renderer, { canvas, context, capture, repaint, position, cleanup }) {
+export function createNativeRendererPresentation(renderer, { canvas, context, capture, repaint, position, cleanup, beforeBorrow }) {
   if (!renderer?.domElement || !canvas || !context || typeof capture !== 'function' ||
     typeof repaint !== 'function' || typeof position !== 'function') return null;
   const native = new (needRustShelf().NativeLease)(), parts = { renderer, canvas, context, capture, repaint, position, cleanup };
@@ -59,6 +59,7 @@ export function createNativeRendererPresentation(renderer, { canvas, context, ca
     release:options => native.release(lease, parts, options),
     dispose:options => native.dispose(lease, parts, options)
   };
+  if (typeof beforeBorrow === 'function') lease.beforeBorrow = beforeBorrow;
   leaseStates.set(lease, { native, parts });
   return lease;
 }

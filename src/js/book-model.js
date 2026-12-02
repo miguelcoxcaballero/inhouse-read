@@ -549,10 +549,10 @@ function modelHost() {
 
 let renderer, studioEnvironment, presentationRenderer;
 const rendererSize = new THREE.Vector2();
-export function getBookRenderer() {
+export function getBookRenderer(preserveDrawingBuffer = false) {
   if (!globalThis.WebGLRenderingContext && !globalThis.WebGL2RenderingContext) return null;
   if (!renderer) {
-    const studio = createStudioRenderer();
+    const studio = createStudioRenderer(preserveDrawingBuffer);
     if (!studio) return null;
     renderer = studio.renderer; studioEnvironment = studio.environment;
   }
@@ -801,9 +801,9 @@ function draw(v, pose, { redraw = true } = {}) {
   if (present && presentation.owner !== owner) { presentation.owner?.suspend(); presentation.owner=owner; }
   const previousOwner=present ? null : presentation.owner;
   if (!present && presentation.owner === owner) { owner.suspend(); gpu.domElement.remove(); presentation.owner=null; }
-  configureFrame(v, frame);
   sampleMaps(model, gpu);
   withRendererPresentation(gpu,null,() => {
+    configureFrame(v, frame);
     gpu.render(v.scene, frame.camera);
     v.displayedFrame=frame; v.snapshotDirty=true;
     v.displayedPose={ ...v.current }; v.displayedRevision=v.visualRevision;

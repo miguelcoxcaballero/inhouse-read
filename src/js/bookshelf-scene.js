@@ -27,6 +27,7 @@ import { needRustShelf } from './rust-shelf.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { visitRayHits } from './scene-ray-order.js';
 import { createNativeRendererPresentation, currentNativeRendererPresentation, registerCanvasSnapshot, withRendererPresentation } from './native-renderer-presentation.js';
+import { createShelfRenderSurface } from './shelf-render-surface.js';
 import { createNativeFramebufferCache } from './native-room-cache.js';
 import { applyShelfOccluders, clearShelfOccluders, shelfOccluders } from './shelf-light-occlusion.js';
 
@@ -173,7 +174,7 @@ const darkPage = () => document.documentElement.dataset.theme === 'dark';
 export function createBookshelfScene({ stage, scroller, entries, rows, width, height, sceneWidth = width,
   trashNode = null, catalogNode = null, mode = 'spine', shelfType = 'walnut', unitWidth = width, unitCount = 1, settleBooks = true, batchQuality = true, physicsReady = true }) {
   shelfType = normalizeShelfType(shelfType);
-  const renderer = getBookRenderer();
+  const renderer = getBookRenderer(true);
   if (!renderer || !width || !height) return null;
   const rust = needRustShelf();
   const [canvas, context] = rust.scene_canvas(0);
@@ -300,6 +301,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   // layout or a record's identity changed. Each key has one number for the scene's whole life (0: no key).
   const motionNames = [null], motionNumbers = new Map();
   const sceneMotionFrame = { native:new rust.RustSceneMotionFrame(), name:number => motionNames[number] };
+  const parallelMoves = renderer.isWebGLRenderer === true;
+  sceneMotionFrame.native.setParallelMoves(parallelMoves);
   let motionStale = true;
   function tellMotion(pixelsPerMetre) {
     motionStale = false;
@@ -324,13 +327,14 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   function publishRoomMotion(now, quiet) {
     if (arranging && !motionGesture) {
       acknowledgeRoom(roomCheckpoint);
-      roomMotion.clear(''); installedRoom = null; pendingCloudPhysics = null;
+      if (!parallelMoves) roomMotion.clear('');
+      installedRoom = null; pendingCloudPhysics = null;
       motionBase = roomRevision; entryFrame.motionBegin();
       motionGesture = crypto.randomUUID(); motionSequence = 0; motionSentAt = -Infinity;
     }
     if (!motionGesture) {
       // The entries' local poses (kept in the entry arena) become the poses at rest.
-      if (quiet && !roomMotion.active(now)) entryFrame.motionRest(sceneMotionFrame);
+      if (quiet && (parallelMoves || !roomMotion.active(now))) entryFrame.motionRest(sceneMotionFrame);
       return;
     }
     const end = !arranging && quiet;
@@ -340,7 +344,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     const poses = entryFrame.motionPoses(sceneMotionFrame);
     globalThis.dispatchEvent(new CustomEvent('inhouse-room-motion-local', {detail:{gesture:motionGesture,
       sequence:++motionSequence, phase:end ? 'end' : 'frame', shelfType, poses,
-      base:motionBase || undefined, commit:end && motionBase ? roomRevision : undefined}}));
+      base:motionBase || undefined, commit:end && motionBase && roomRevision !== motionBase ? roomRevision : undefined}}));
     motionSentAt = now;
     if (end) { motionGesture = null; entryFrame.motionRest(sceneMotionFrame); }
   }
@@ -467,6 +471,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   const nativeFrameCache = createNativeFramebufferCache(renderer,{onRestored:()=>{
     invalidate(true,false,'context-restored');flushScene({force:true});
   }});
+  const roomSurface = nativeFrameCache && createShelfRenderSurface(renderer,nativeFrameCache);
   const nativeRoomSlot = {}, nativeFineSlots = [{}, {}];
   let nativeFineSlotIndex = 0, nativeFineFrame = null;
   let nativeRoomDisplay = null, nativeBaseFrame = null, nativeBaseMargin = 0;
@@ -479,13 +484,16 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   const nativeRoomClip = nativeFrameCache ? rust.scene_native_room_clip(stage) : null;
   const nativeRoomLease = nativeFrameCache && createNativeRendererPresentation(renderer,{
     canvas,context,
+    beforeBorrow:archiveNativeRoom,
     capture(rawContext) {
-      if (!nativeFrameCache.validFrame(nativeBaseFrame)) return;
       const region = nativeRoomDisplay?.region;
+      if (region && roomSurface.isLive(nativeBaseFrame) && nativeRoomLease.isOwner()) {
+        copyRoomRegion(rawContext,region);
+        return;
+      }
+      if (!nativeFrameCache.validFrame(nativeBaseFrame)) return;
       if (region && nativeRoomLease.isOwner() && nativeFrameCache.repaintRegion?.(nativeBaseFrame,region)) {
-        rawContext.clearRect(0,0,canvas.width,canvas.height);
-        rawContext.drawImage(renderer.domElement,region.x,region.y,nativeBaseFrame.pixelWidth,nativeBaseFrame.pixelHeight,
-          0,0,canvas.width,canvas.height);
+        copyRoomRegion(rawContext,region);
         return;
       }
       try {
@@ -502,6 +510,16 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     repaint:repaintNativeRoom,
     position:positionNativeRoom
   });
+  function copyRoomRegion(rawContext,region) {
+    rawContext.clearRect(0,0,canvas.width,canvas.height);
+    rawContext.drawImage(renderer.domElement,region.x,region.y,nativeBaseFrame.pixelWidth,nativeBaseFrame.pixelHeight,
+      0,0,canvas.width,canvas.height);
+  }
+  function archiveNativeRoom() {
+    const frame = roomSurface?.archive(nativeRoomDisplay?.frame);
+    if (!frame) return;
+    nativeBaseFrame = nativeRoomDisplay.frame = frame;
+  }
   function bindNativeSnapshot(output,capture) {
     const getContext=output.getContext,toDataURL=output.toDataURL,toBlob=output.toBlob;
     const unbind=registerCanvasSnapshot(output,capture);
@@ -527,6 +545,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     } else {
       withRendererPresentation(renderer,nativeRoomLease,()=>{
         try {
+          archiveNativeRoom();
           nativeFrameCache.repaint(frame);
           raw.clearRect(0,0,raw.canvas.width,raw.canvas.height);
           raw.drawImage(renderer.domElement,0,0,raw.canvas.width,raw.canvas.height);
@@ -545,7 +564,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if(!nativeFrameCache?.releaseUnusedSlots)return;
     // Identity, not descriptor equality: fine and overview may share one
     // texture while exports or the current presenter still need its pixels.
-    nativeFrameCache.releaseUnusedSlots([nativeRoomSlot,...nativeFineSlots,nativeMovingSlot],[
+    nativeFrameCache.releaseUnusedSlots([nativeRoomSlot,...nativeFineSlots,roomSurface.slot],[
       nativeBaseFrame,nativeRoomDisplay?.frame,inspectionSnapshot?.nativeFrame,
       inspectionOverview?.nativeFrame,nativeInspectionExportFrame,nativeOverviewExportFrame
     ]);
@@ -555,6 +574,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   function repaintNativeRoom() {
     if(!nativeRoomDisplay)return false;
     const {frame,margin,crop}=nativeRoomDisplay;
+    if (roomSurface.isLive(frame)) return true;
     if(crop){
       if(nativeFrameCache.repaintRegion?.(frame,nativeRoomDisplay.region))return true;
       // When another surface borrows the renderer, restore just the compact
@@ -578,7 +598,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if(!nativeRoomDisplay || !frameLayout.canvas || !frameLayout.stage)return false;
     const logical=frameLayout.canvas,bounds=frameLayout.stage;
     const {frame,margin,crop,region,inspection}=nativeRoomDisplay;
-    if((region || frame.physical) && !nativeFrameCache.validFrame(frame))return false;
+    if((region || frame.physical) && !roomSurface.isLive(frame) && !nativeFrameCache.validFrame(frame))return false;
     if(![logical.left,logical.top].every(value=>Number.isFinite(value) && (region || frame.physical || Number.isInteger(value*frame.ratio))))return false;
     const clipStyle=nativeRoomClip.style;
     const left=`${logical.left-bounds.left}px`, top=`${logical.top-bounds.top}px`;
@@ -620,56 +640,25 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     const rounded=Math.max(ratio,pixelWidth/width,pixelHeight/height);
     return width*rounded<pixelWidth || height*rounded<pixelHeight ? rounded*(1+Number.EPSILON) : rounded;
   }
-  // Draw only the visible room inside the existing native buffer. Keeping
-  // that buffer when the frontal view settles avoids reallocating it on the
-  // way back to the diagonal view and its pan gutter.
-  const canPaintMoving = Boolean(nativeRoomLease) && renderer.isWebGLRenderer === true && typeof nativeFrameCache.exactFrame === 'function' &&
-    typeof renderer.getScissor === 'function';
-  const movingPlan = new Float64Array(8), nativeMovingSlot = {}, movingScissor = new THREE.Vector4();
-  function paintRoomRegion(width, height, minRatio, moving) {
-    if (!canPaintMoving || renderer.getRenderTarget?.()) return false;
+  const canPaintMoving = Boolean(nativeRoomLease && roomSurface.canDrawRegion);
+  function paintRoomRegion(width,height,minRatio,moving) {
+    if (!canPaintMoving) return false;
     const owner = currentNativeRendererPresentation(renderer);
     if (owner && owner !== nativeRoomLease) return false;
-    renderer.getSize(rendererSize);
-    const node = renderer.domElement, bufferWidth = rendererSize.x, bufferHeight = rendererSize.y, ratio=renderer.getPixelRatio();
-    if (!moving && bufferWidth === width && bufferHeight === height) return false;
-    if (Math.floor(width*ratio)<Math.ceil(width*minRatio) || Math.floor(height*ratio)<Math.ceil(height*minRatio)) return false;
-    if (!sceneView.movingPaint(ratio, bufferWidth, bufferHeight, node.width, node.height, movingPlan)) return false;
-    const [drawn, x, y, w, h, sourceX, sourceY] = movingPlan;
-    const exact={x:0,y:0,width,height,ratio:drawn};
-    const descriptor=nativeFrameCache.exactFrame(exact)?exact:physicalRoomFrame(width,height,drawn);
-    if (!descriptor) return false;
-    const scissorTest=renderer.getScissorTest();
-    renderer.getScissor(movingScissor);
-    let frame;
-    try {
-      renderer.setViewport(x,y,w,h);
-      renderer.setScissor(x,y,w,h);
-      renderer.setScissorTest(true);
-      renderer.render(scene,camera);
-      frame=nativeFrameCache.capture(nativeMovingSlot,{...descriptor,sourceX,sourceY});
-    } finally {
-      renderer.setScissor(movingScissor);
-      renderer.setScissorTest(scissorTest);
-      renderer.setViewport(0,0,bufferWidth,bufferHeight);
-    }
-    if (!frame) return false;
+    const display = roomSurface.drawRegion(scene,camera,sceneView,width,height,minRatio,moving);
+    if (!display) return false;
     inspectionSnapshot = null;
-    nativeBaseFrame = frame; nativeBaseMargin = 0;
-    const scaleX=width/frame.pixelWidth, scaleY=height/frame.pixelHeight;
-    const region = {x:sourceX,y:node.height-sourceY-frame.pixelHeight,width:node.width,height:node.height};
-    nativeRoomDisplay = {frame,margin:0,region,crop:{left:-sourceX*scaleX,
-      top:(sourceY+frame.pixelHeight-node.height)*scaleY,width:node.width*scaleX,height:node.height*scaleY}};
+    nativeRoomDisplay = display;
+    nativeBaseFrame = display.frame; nativeBaseMargin = 0;
     nativeRoomLease.markDirty();
-    const presented = currentNativeRendererPresentation(renderer) === nativeRoomLease || !currentNativeRendererPresentation(renderer)
-      ? nativeRoomLease.present() : false;
-    if (!presented) throw new Error('Native room cannot preserve its viewport');
-    showData('nativeRoomPresentation', 'true');
-    if (moving) showData('movingPaint', String(drawn)); else hideData('movingPaint');
+    if (!nativeRoomLease.present()) throw new Error('Native room cannot preserve its viewport');
+    showData('nativeRoomPresentation','true');
+    if (moving) showData('movingPaint',String(display.frame.ratio)); else hideData('movingPaint');
     completedLegacyInsertionLeases.clear();
     return true;
   }
   function getNativeRoomBackground() {
+    archiveNativeRoom();
     if(!nativeRoomDisplay || !nativeFrameCache.validFrame(nativeRoomDisplay.frame) || !nativeRoomLease || !frameLayout.canvas || !frameLayout.scroller)return null;
     const logical=frameLayout.canvas,scrollerClip=frameLayout.scroller,margin=nativeRoomDisplay.margin;
     const clip={left:Math.max(0,logical.left,scrollerClip.left),top:Math.max(0,logical.top,scrollerClip.top),
@@ -1377,7 +1366,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // (scene-entry-frame.js). Its results are applied below, in order.
     tellHeld();
     let summary;
-    if (!usePhysics) summary = entryFrame.poses(sceneMotionFrame.native, sceneView, roomMotion, roomTransition, now, arranging);
+    const locallyOwned = arranging || Boolean(parallelMoves && motionGesture);
+    if (!usePhysics) summary = entryFrame.poses(sceneMotionFrame.native, sceneView, roomMotion, roomTransition, now, locallyOwned);
     else {
       bookGravity.sound_enabled(shelfSoundsEnabled());
       const reduced = reducedMotion.matches;
@@ -1385,8 +1375,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
         // A room the solver restores in this step is acknowledged before the shared motion is sampled.
         entryFrame.settle(gravityFrame, bookGravity, sceneView, now, reduced);
         if (bookGravity.restored_room()) { acknowledgeRoom(installedRoom); installedRoom = null; }
-        summary = entryFrame.place(true, sceneMotionFrame.native, sceneView, roomMotion, roomTransition, now, arranging);
-      } else summary = entryFrame.settled(gravityFrame, bookGravity, sceneMotionFrame.native, sceneView, roomMotion, roomTransition, now, reduced, arranging);
+        summary = entryFrame.place(true, sceneMotionFrame.native, sceneView, roomMotion, roomTransition, now, locallyOwned);
+      } else summary = entryFrame.settled(gravityFrame, bookGravity, sceneMotionFrame.native, sceneView, roomMotion, roomTransition, now, reduced, locallyOwned);
       const sounds=bookGravity.take_sounds();
       // [material, strength, pan, kind]; a module without kinds reports book impacts in threes.
       if(sounds){const stride=bookGravity.sound_stride?.()||3;for(let at=0;at+2<sounds.length;at+=stride)playShelfSound(stride>3?sounds[at+3]:3,sounds[at],sounds[at+1],sounds[at+2]);}
@@ -2250,6 +2240,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       if ((nativeCaptureAligned || nativeCapturePhysical) && !cacheInspection && !overlayInsertion && !(held & 8) &&
         (activePaint || !sceneView.isometric) && paintRoomRegion(renderWidth, renderHeight, fullDensity?viewportRatio:0, activePaint)) return;
       // DPR and size change together, without full intermediate buffers.
+      roomSurface?.reset();
       configureNativeRendererSize(renderer, renderWidth, renderHeight, ratio, rendererSize, true, true, 'bounded');
       // Fractional legacy captures keep Three's original viewport rounding.
       // Reassert the retained framebuffer only when it has exact pixel bounds.
@@ -2261,7 +2252,9 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
         inspectionCamera.top += margin; inspectionCamera.bottom -= margin;
         inspectionCamera.updateProjectionMatrix();
       }
-      renderer.render(scene, cacheInspection ? inspectionCamera : camera);
+      const paintCamera = cacheInspection ? inspectionCamera : camera;
+      if (roomSurface) roomSurface.draw(scene,paintCamera);
+      else renderer.render(scene,paintCamera);
       // A fitted fine and overview retain exactly the same resolved pixels.
       // Preserve an older overview before changing a shared fine texture;
       // subsequent fine paints can reuse their separate slot. The retained
@@ -2636,8 +2629,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       return true;
     },
     applyLiveRoomMotion(packet) {
-      if (disposed || packet.shelfType !== shelfType || motionGesture ||
-        arrangingNow()) return false;
+      if (disposed || packet.shelfType !== shelfType || !parallelMoves && (motionGesture || arrangingNow())) return false;
       if (!roomMotion.receive(packet, performance.now())) return false;
       clearTimeout(motionExpiry);
       motionExpiry = setTimeout(() => { motionExpiry = null; invalidate(true, false, 'remote-motion-expired'); }, 5050);
