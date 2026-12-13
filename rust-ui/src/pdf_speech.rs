@@ -8,7 +8,7 @@ use wasm_bindgen::{prelude::*, JsCast};
 use js_sys::{Array, Object, Promise};
 use crate::eager::{eager, settled};
 use crate::host::{absent, call, construct, get, get_at, global, jmax, method, method_opt, num, number_string, read, set, text_of, truthy};
-use crate::pdf_reader::{always_true, cancel_render, cancelled, destructure, dep, draw_page, emit_location, invalidate_staged, invoke, noop, plain, prefs, release_original,
+use crate::pdf_reader::{always_true, cancel_render, cancelled, clone_page_roots, destructure, dep, draw_page, emit_location, invalidate_staged, invoke, mount_page_roots, noop, plain, prefs, release_original,
     remember_text_position, render, render_is_intact, same_render_key, settle_text_resize, speech_geometry, text_mode, use_rendered_page, window, Valid};
 
 const SPEECH_SPAN_CLASS: &str = "inhouse-speech-current";
@@ -274,11 +274,9 @@ pub fn pdf_next_speech(s: JsValue, options: JsValue) -> Promise {
         settled(pending.clone()).await?;
         if !guard_holds(&s, &guard)? || pending != get(&s, "renderReady") { return Err(cancelled()); }
         if num(&previous) == num(&get(&pdf, "numPages")) { return Ok(JsValue::NULL); }
-        let staged = plain(&[("pageWrap", method(&get(&s, "pageWrap"), "cloneNode", &[&JsValue::FALSE])?), ("canvas", method(&get(&s, "canvas"), "cloneNode", &[&JsValue::FALSE])?),
-            ("textLayerEl", method(&get(&s, "textLayerEl"), "cloneNode", &[&JsValue::FALSE])?), ("reflow", method(&get(&s, "reflow"), "cloneNode", &[&JsValue::FALSE])?),
-            ("invalid", JsValue::FALSE), ("guard", guard.clone())])?;
+        let staged = clone_page_roots(&s)?;
+        set(&staged, "guard", &guard)?;
         method(&get(&get(&staged, "reflow"), "classList"), "remove", &[&SPEECH_SPAN_CLASS.into()])?;
-        method(&get(&staged, "pageWrap"), "append", &[&get(&staged, "canvas"), &get(&staged, "textLayerEl")])?;
         set(&s, "stagedSpeech", &staged)?;
         let attempt: Result<JsValue, JsValue> = async {
             let mut number = num(&previous) + 1.0;
@@ -355,12 +353,8 @@ pub fn pdf_source_activate(s: &JsValue, q: &JsValue) -> Result<JsValue, JsValue>
     let state = get(s, "renderState");
     cancel_render(&state)?;
     release_original(&state)?;
-    crate::pdf_reflow::clear(&get(s, "reflow"))?;
     set(s, "renderToken", &(num(&get(s, "renderToken")) + 1.0).into())?;
-    let old = get(s, "canvas");
-    method(&get(s, "pageWrap"), "replaceWith", &[&get(&staged, "pageWrap")])?;
-    method(&get(s, "reflow"), "replaceWith", &[&get(&staged, "reflow")])?;
-    for name in ["pageWrap", "canvas", "textLayerEl", "reflow"] { set(s, name, &get(&staged, name))?; }
+    mount_page_roots(s, &staged)?;
     set(s, "renderState", &staged)?;
     crate::pdf_reader::cancel_resize(s)?;
     set(s, "renderRequest", &JsValue::NULL)?;
@@ -370,8 +364,6 @@ pub fn pdf_source_activate(s: &JsValue, q: &JsValue) -> Result<JsValue, JsValue>
     crate::pdf_reader::clear_slot(s, "scrollTimer")?;
     set(&get(s, "container"), "scrollTop", &0.into())?;
     set(s, "textOffset", &0.into())?;
-    set(&old, "height", &0.into())?;
-    set(&old, "width", &0.into())?;
     set(q, "activated", &JsValue::TRUE)?;
     emit_location(s)?;
     Ok(JsValue::TRUE)

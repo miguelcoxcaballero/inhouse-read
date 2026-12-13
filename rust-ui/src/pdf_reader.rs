@@ -325,7 +325,10 @@ pub(crate) fn render(s: &JsValue) -> Result<JsValue, JsValue> {
     let state = get(s, "renderState");
     // A restore can arrive while the same page or its theme is still settling.
     // Await that work; only completed, unchanged pixels and text are reusable.
-    if same_render_key(&get(&get(s, "renderRequest"), "key"), &key) && render_roots_match(s, &state) { return Ok(get(s, "renderReady")); }
+    if same_render_key(&get(&get(s, "renderRequest"), "key"), &key)
+        && (render_roots_match(s, &state) || truthy(&get(&state, "detached")) && render_roots_match(s, &get(s, "displayed"))) {
+        return Ok(get(s, "renderReady"));
+    }
     if same_render_key(&get(&state, "key"), &key) && render_is_intact(s, &state) { return Ok(get(s, "renderReady")); }
     let page = render_page(s, key.clone());
     track_render(s, &page.into(), &key)
@@ -355,6 +358,45 @@ fn validity(s: &JsValue, valid: &Valid) -> Closure<dyn FnMut() -> bool> {
     Closure::new(move || live(&s, &valid).unwrap_or_else(|error| wasm_bindgen::throw_val(error)))
 }
 
+const PAGE_ROOTS: [&str; 4] = ["pageWrap", "canvas", "textLayerEl", "reflow"];
+
+pub(crate) fn clone_page_roots(s: &JsValue) -> Result<JsValue, JsValue> {
+    let state: JsValue = Object::new().into();
+    for name in PAGE_ROOTS {
+        set(&state, name, &method(&get(s, name), "cloneNode", &[&JsValue::FALSE])?)?;
+    }
+    // The outgoing surface can still be settling a swipe. Its translation
+    // belongs to that node and must never carry over to the next page.
+    for surface in ["pageWrap", "reflow"] {
+        let style = get(&get(&state, surface), "style");
+        method(&style, "removeProperty", &[&"transform".into()])?;
+        method(&style, "removeProperty", &[&"will-change".into()])?;
+    }
+    method(&get(&state, "pageWrap"), "append", &[&get(&state, "canvas"), &get(&state, "textLayerEl")])?;
+    Ok(state)
+}
+
+pub(crate) fn mount_page_roots(s: &JsValue, state: &JsValue) -> Result<(), JsValue> {
+    let old_canvas = get(s, "canvas");
+    crate::pdf_reflow::clear(&get(s, "reflow"))?;
+    method(&get(s, "pageWrap"), "replaceWith", &[&get(state, "pageWrap")])?;
+    method(&get(s, "reflow"), "replaceWith", &[&get(state, "reflow")])?;
+    for name in PAGE_ROOTS { set(s, name, &get(state, name))?; }
+    clear_canvas(&old_canvas)
+}
+
+fn clear_canvas(canvas: &JsValue) -> Result<(), JsValue> {
+    set(canvas, "height", &0.into())?;
+    set(canvas, "width", &0.into())
+}
+
+fn discard_render(state: &JsValue) -> Result<(), JsValue> {
+    cancel_render(state)?;
+    release_original(state)?;
+    if truthy(&get(state, "detached")) { clear_canvas(&get(state, "canvas"))?; }
+    Ok(())
+}
+
 fn render_page(s: &JsValue, key: JsValue) -> Promise {
     let s = s.clone();
     eager(async move {
@@ -363,14 +405,53 @@ fn render_page(s: &JsValue, key: JsValue) -> Promise {
         method(&get(&s, "container"), "setAttribute", &[&"aria-busy".into(), &"true".into()])?;
         invalidate_staged(&s)?;
         let previous = get(&s, "renderState");
-        cancel_render(&previous)?;
-        release_original(&previous)?;
-        let state = plain(&[("pageWrap", get(&s, "pageWrap")), ("canvas", get(&s, "canvas")), ("textLayerEl", get(&s, "textLayerEl")), ("reflow", get(&s, "reflow")), ("key", key)])?;
+        let displayed = get(&s, "displayed");
+        let shown_key = get(&displayed, "key");
+        // Keep a complete physical page attached while PDF.js paints the next
+        // page in ordinary slices. The text layer swaps with the raster.
+        let retain = !text_mode(&s) && render_roots_match(&s, &displayed) && !truthy(&get(&get(&displayed, "pageWrap"), "hidden"))
+            && get(&shown_key, "doc") == get(&key, "doc")
+            && (get(&shown_key, "page") != get(&key, "page") || truthy(&get(&previous, "detached")));
+        if retain && previous == displayed { cancel_render(&previous)?; } else { discard_render(&previous)?; }
+        let state = if retain {
+            let state = clone_page_roots(&s)?;
+            set(&state, "detached", &JsValue::TRUE)?;
+            state
+        } else {
+            if displayed != previous { release_original(&displayed)?; }
+            set(&s, "displayed", &JsValue::NULL)?;
+            plain(&[("pageWrap", get(&s, "pageWrap")), ("canvas", get(&s, "canvas")), ("textLayerEl", get(&s, "textLayerEl")), ("reflow", get(&s, "reflow"))])?
+        };
+        let number = get(&key, "page");
+        set(&state, "key", &key)?;
         set(&s, "renderState", &state)?;
-        let page = settled(method(&get(&s, "doc"), "getPage", &[&get(&s, "pageNum")])?).await?;
-        if token != num(&get(&s, "renderToken")) { return Ok(JsValue::FALSE); }
-        let drawn = settled(draw_page(&s, &page, &state, Valid::Render(token), JsValue::UNDEFINED).into()).await?;
-        if !truthy(&drawn) { return Ok(JsValue::FALSE); }
+        let valid = Valid::Render(token);
+        let drawn: Result<JsValue, JsValue> = async {
+            let page = settled(method(&get(&s, "doc"), "getPage", &[&number])?).await?;
+            if !live(&s, &valid)? { return Ok(JsValue::FALSE); }
+            settled(draw_page(&s, &page, &state, valid.clone(), JsValue::UNDEFINED).into()).await
+        }.await;
+        if !live(&s, &valid)? { return drawn.map(|_| JsValue::FALSE); }
+        if !drawn.as_ref().is_ok_and(truthy) {
+            if retain && drawn.is_ok() {
+                discard_render(&state)?;
+                set(&s, "renderState", &displayed)?;
+                set(&s, "pageNum", &get(&shown_key, "page"))?;
+                if same_render_key(&get(&get(&s, "renderRequest"), "key"), &key) {
+                    set(&s, "renderRequest", &JsValue::NULL)?;
+                    set(&s, "renderReady", &Promise::resolve(&JsValue::TRUE))?;
+                }
+                method(&get(&s, "container"), "setAttribute", &[&"aria-busy".into(), &"false".into()])?;
+            } else if retain {
+                discard_render(&state)?;
+            }
+            return drawn;
+        }
+        if retain {
+            mount_page_roots(&s, &state)?;
+            release_original(&displayed)?;
+            set(&state, "detached", &JsValue::FALSE)?;
+        }
         use_rendered_page(&s, &state)?;
         Ok(JsValue::TRUE)
     })
@@ -400,7 +481,8 @@ pub(crate) fn use_rendered_page(s: &JsValue, state: &JsValue) -> Result<(), JsVa
     let container = get(s, "container");
     set(&get(&container, "dataset"), "readerZoomed", &crate::host::text_value(&get(state, "zoomed")))?;
     method(&container, "setAttribute", &[&"aria-busy".into(), &"false".into()])?;
-    remember_rendered_page(s, state)
+    remember_rendered_page(s, state)?;
+    set(s, "displayed", state)
 }
 
 pub(crate) fn invalidate_staged(s: &JsValue) -> Result<(), JsValue> {
@@ -804,16 +886,20 @@ pub fn pdf_toggle_zoom(s: JsValue, client_x: JsValue, client_y: JsValue) -> Prom
         let (bounds, page) = (method(&container, "getBoundingClientRect", &[])?, method(&canvas, "getBoundingClientRect", &[])?);
         let x = if absent(&client_x) { num(&get(&bounds, "left")) + num(&get(&bounds, "width")) / 2.0 } else { num(&client_x) };
         let y = if absent(&client_y) { num(&get(&bounds, "top")) + num(&get(&bounds, "height")) / 2.0 } else { num(&client_y) };
-        let size = |measured: f64, side: &str| -> f64 { if nonzero(measured) { measured } else { crate::host::parse_float(&get(&get(&canvas, "style"), side)) } };
-        let (width, height) = (size(num(&get(&page, "width")), "width"), size(num(&get(&page, "height")), "height"));
+        let size = |canvas: &JsValue, bounds: &JsValue, side: &str| -> f64 {
+            let measured = num(&get(bounds, side));
+            if nonzero(measured) { measured } else { crate::host::parse_float(&get(&get(canvas, "style"), side)) }
+        };
+        let (width, height) = (size(&canvas, &page, "width"), size(&canvas, &page, "height"));
         let focal_x = clamp((x - num(&get(&page, "left"))) / width, 0.0, 1.0);
         let focal_y = clamp((y - num(&get(&page, "top"))) / height, 0.0, 1.0);
         set(&s, "zoomed", &(!truthy(&get(&s, "zoomed"))).into())?;
         if !truthy(&settled(render(&s)?).await?) || !truthy(&get(&s, "doc")) { return Ok(JsValue::UNDEFINED); }
         // Keep the same printed point under the tap, including an already scrolled
         // page and the PDF's desk margins, instead of jumping toward its corner.
+        let canvas = get(&s, "canvas");
         let updated = method(&canvas, "getBoundingClientRect", &[])?;
-        let (updated_width, updated_height) = (size(num(&get(&updated, "width")), "width"), size(num(&get(&updated, "height")), "height"));
+        let (updated_width, updated_height) = (size(&canvas, &updated, "width"), size(&canvas, &updated, "height"));
         let left = num(&get(&container, "scrollLeft")) + num(&get(&updated, "left")) + focal_x * updated_width - x;
         let top = num(&get(&container, "scrollTop")) + num(&get(&updated, "top")) + focal_y * updated_height - y;
         scroll_to(&container, &[("left", left.into()), ("top", top.into())])?;
@@ -1006,8 +1092,10 @@ pub fn pdf_close(s: &JsValue) -> Result<(), JsValue> {
     set(s, "renderToken", &(num(&get(s, "renderToken")) + 1.0).into())?;
     invalidate_staged(s)?;
     let state = get(s, "renderState");
-    cancel_render(&state)?;
-    release_original(&state)?;
+    discard_render(&state)?;
+    let displayed = get(s, "displayed");
+    if displayed != state { release_original(&displayed)?; }
+    set(s, "displayed", &JsValue::NULL)?;
     if truthy(&get(s, "reflow")) { crate::pdf_reflow::clear(&get(s, "reflow"))?; }
     set(s, "renderState", &JsValue::NULL)?;
     set(s, "renderRequest", &JsValue::NULL)?;

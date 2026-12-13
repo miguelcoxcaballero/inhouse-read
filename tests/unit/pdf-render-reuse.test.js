@@ -66,10 +66,10 @@ afterEach(() => { reader?.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); 
 describe('PDF complete render reuse', () => {
   it.each(['paper','night'])('sets the dimensions once on each raster when turning a %s page', async theme => {
     await open({ preferences:{ theme } })
-    const display = container.querySelector('.pdf-page-canvas')
     const setWidth = vi.spyOn(HTMLCanvasElement.prototype, 'width', 'set')
     const setHeight = vi.spyOn(HTMLCanvasElement.prototype, 'height', 'set')
     await reader.goToPage(2)
+    const display = container.querySelector('.pdf-page-canvas')
     const original = renders.at(-1).canvas
     expect(original === display).toBe(theme === 'paper')
     for (const canvas of new Set([display, original])) {
@@ -133,6 +133,80 @@ describe('PDF complete render reuse', () => {
     expect(container.getAttribute('aria-busy')).toBe('false')
   })
 
+  it('keeps the previous raster and text mounted until a physical page is ready', async () => {
+    await open()
+    const old = container.querySelector('canvas'), oldText = container.querySelector('.pdf-text-layer')
+    const next = page(2), text = deferred()
+    next.getTextContent.mockReturnValue(text.promise)
+    relocate.mockClear()
+    const navigation = reader.goToPage(2)
+    await vi.waitFor(() => expect(next.getTextContent).toHaveBeenCalledOnce())
+    const prepared = renders.at(-1).canvas
+    expect(container.querySelector('canvas')).toBe(old)
+    expect(old.width).toBe(780)
+    expect(oldText.textContent).toBe('Page 1.')
+    expect(prepared.isConnected).toBe(false)
+    expect(relocate).not.toHaveBeenCalled()
+    text.resolve({ items:[{ str:'Page 2.', hasEOL:true }] })
+    await navigation
+    expect(container.querySelector('canvas')).toBe(prepared)
+    expect(container.querySelector('.pdf-text-layer').textContent).toBe('Page 2.')
+    expect(old.width).toBe(0)
+    expect(relocate).toHaveBeenCalledExactlyOnceWith({ index:1, fraction:1 / 3 })
+  })
+
+  it('does not copy the outgoing swipe translation to a prepared physical page', async () => {
+    await open()
+    const outgoing = container.querySelector('.pdf-page-wrap')
+    outgoing.style.transform = 'translate3d(-72px, 0, 0)'
+    outgoing.style.willChange = 'transform'
+    await reader.goToPage(2)
+    const incoming = container.querySelector('.pdf-page-wrap')
+    expect(incoming).not.toBe(outgoing)
+    expect(incoming.style.transform).toBe('')
+    expect(incoming.style.willChange).toBe('')
+  })
+
+  it('releases superseded detached pixels while showing the last committed page', async () => {
+    await open({ preferences:{ theme:'night' } })
+    const old = container.querySelector('canvas'), first = deferred(), second = deferred()
+    const pending = (number, wait) => page(number).render.mockImplementation(({ canvasContext }) => {
+      const task = { promise:wait.promise, cancel:vi.fn() }
+      renders.push({ number, canvas:canvasContext.canvas, task })
+      return task
+    })
+    pending(2, first); pending(3, second)
+    const abandoned = reader.goToPage(2)
+    await vi.waitFor(() => expect(renders.at(-1).number).toBe(2))
+    const obsolete = renders.at(-1), detached = reader.s.renderState.canvas
+    const newest = reader.goToPage(3)
+    await vi.waitFor(() => expect(renders.at(-1).number).toBe(3))
+    expect(obsolete.task.cancel).toHaveBeenCalledOnce()
+    expect(obsolete.canvas.width).toBe(0)
+    expect(detached.width).toBe(0)
+    expect(container.querySelector('canvas')).toBe(old)
+    second.resolve(); await newest
+    first.resolve(); await abandoned
+    expect(container.querySelector('.pdf-text-layer').textContent).toBe('Page 3.')
+    expect(old.width).toBe(0)
+  })
+
+  it('releases an unfinished destination raster on close', async () => {
+    await open()
+    const next = page(2), pending = deferred()
+    const task = { promise:pending.promise, cancel:vi.fn() }
+    next.render.mockReturnValue(task)
+    const navigation = reader.goToPage(2)
+    await vi.waitFor(() => expect(next.render).toHaveBeenCalledOnce())
+    const detached = reader.s.renderState.canvas
+    expect(detached.width).toBe(780)
+    reader.close()
+    expect(task.cancel).toHaveBeenCalledOnce()
+    expect(detached.width).toBe(0)
+    pending.resolve(); await navigation
+    expect(container.childElementCount).toBe(0)
+  })
+
   it.each(['width', 'height', 'dpr'])('repaints after a changed %s even when restoring the same page', async change => {
     await open()
     if (change === 'width') width = 640
@@ -186,7 +260,10 @@ describe('PDF complete render reuse', () => {
     await open()
     const cancelled = Object.assign(new Error('Cancelled'), { name:'RenderingCancelledException' })
     page(3).render.mockReturnValueOnce({ promise:Promise.reject(cancelled), cancel:vi.fn() })
-    await reader.goToPage(3); await reader.goToPage(3)
+    await reader.goToPage(3)
+    expect(await reader.getPageSnapshot()).toMatchObject({ label:'Página 1 de 4', text:'Page 1.\n' })
+    expect(container.getAttribute('aria-busy')).toBe('false')
+    await reader.goToPage(3)
     expect(pages.get(3).render).toHaveBeenCalledTimes(2)
     expect(container.querySelector('.pdf-text-layer').textContent).toBe('Page 3.')
   })

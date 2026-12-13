@@ -6,6 +6,7 @@ import { makeHeavyPDF } from './reader-pdf-corpus.mjs';
 const [url, version] = process.argv.slice(2);
 const rate = Number(process.env.IHR_READER_CPU || 4);
 const turns = Number(process.env.IHR_READER_TURNS || 12);
+const samplePixels = process.env.IHR_READER_PIXELS === '1';
 if (!url || !Number.isInteger(turns) || turns < 1 || turns > 499 || !Number.isFinite(rate) || rate < 1) throw Error('Expected URL, optional version, and valid CPU and turn counts');
 const proxy = url.startsWith('https:') && (process.env.HTTPS_PROXY || process.env.https_proxy);
 const fixture = await makeHeavyPDF();
@@ -14,7 +15,7 @@ try {
   const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3,reducedMotion:'reduce'});
   const errors = [];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.addInitScript(()=>{
+  await page.addInitScript(samplePixels=>{
     const longs = [];
     const collect = entries => {
       for (const entry of entries) if (entry.duration > 50) longs.push([entry.startTime,entry.duration]);
@@ -28,24 +29,48 @@ try {
     function measure(selector,type,number) {
       const target = document.querySelector(selector);
       window.currentReadingSample = new Promise((resolve,reject)=>{
-        let begin, timer;
+        let begin, timer, frame;
+        const pixels = samplePixels && number > 1 ? [] : null;
+        const capturePixel = () => {
+          const canvas = document.querySelector('.pdf-reader .pdf-page-canvas');
+          const {width = 0, height = 0} = canvas ?? {};
+          // This point is inside the repeated colour photograph in the fixture.
+          const rgba = width && height ? Array.from(canvas.getContext('2d').getImageData(
+            Math.floor(width * 0.48), Math.floor(height * 0.25), 1, 1
+          ).data) : null;
+          pixels.push({elapsedMs:performance.now()-begin,rgba});
+        };
+        const sample = () => {
+          capturePixel();
+          frame = requestAnimationFrame(sample);
+        };
+        const cleanup = () => {
+          observer.disconnect();
+          clearTimeout(timer);
+          if (frame !== undefined) cancelAnimationFrame(frame);
+        };
         const finished = () => {
           if(begin === undefined || !document.body.classList.contains('is-reading')) return;
           const location = document.querySelector('#reader-location')?.getAttribute('aria-label');
           const surface = document.querySelector('.pdf-reader');
           if (location !== `Progreso y capítulos, Página ${number} de 500` || surface?.getAttribute('aria-busy') !== 'false' || !surface.querySelector('canvas')?.width) return;
-          observer.disconnect(); clearTimeout(timer);
           const end = performance.now();
-          resolve({begin,end,durationMs:end-begin});
+          cleanup();
+          if (pixels) capturePixel();
+          resolve({begin,end,durationMs:end-begin,...(pixels ? {pixels} : {})});
         };
         const observer = new MutationObserver(finished);
-        target.addEventListener(type,()=>{ begin = performance.now(); finished(); },{capture:true,once:true});
+        target.addEventListener(type,()=>{
+          begin = performance.now();
+          if (pixels) frame = requestAnimationFrame(sample);
+          finished();
+        },{capture:true,once:true});
         observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-busy','aria-label','class','width']});
-        timer=setTimeout(()=>{observer.disconnect();reject(Error(`Page ${number} did not finish`));},45000);
+        timer=setTimeout(()=>{cleanup();reject(Error(`Page ${number} did not finish`));},45000);
       });
     }
     window.measurePDFPage = measure;
-  });
+  },samplePixels);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate',{rate});
   await cdp.send('Performance.enable');
@@ -88,6 +113,6 @@ try {
   const times = samples.map(s=>s.durationMs).sort((a,b)=>a-b);
   const percentile = rank => times[Math.ceil(rank/100*times.length)-1];
   console.log(JSON.stringify({version:observedVersion,rate,pages:500,bytes:fixture.byteLength,sha256:createHash('sha256').update(fixture).digest('hex'),deviceScaleFactor:3,
-    source:'Chromium callbacks and DOM, software WebGL',first,samples,p50:percentile(50),p95:percentile(95),p99:percentile(99),errors}));
+    source:'Chromium callbacks and DOM, software WebGL',samplePixels,first,samples,p50:percentile(50),p95:percentile(95),p99:percentile(99),errors}));
   expect(errors).toEqual([]);
 } finally { await browser.close(); }
