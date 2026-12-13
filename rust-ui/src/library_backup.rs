@@ -41,6 +41,14 @@ fn newer(a:&JsValue,b:&JsValue)->bool{
  let (at_a,at_b)=(get(a,"at"),get(b,"at"));
  at_a.gt(&at_b)||(at_a==at_b&&get(a,"device").gt(&get(b,"device")))
 }
+fn observed_place_clock(entry:&JsValue)->f64{
+ // Empty legacy lists do not establish an observed edit. A recorded
+ // deletion does, even when the last visible annotation was removed.
+ let has_history=["value","placeClocks"].into_iter().any(|key|{
+  let list=get(entry,key);Array::is_array(&list)&&Array::from(&list).length()>0
+ });
+ if has_history{number_or_zero(&get(entry,"at"))}else{0.0}
+}
 fn merge_fields(target:&JsValue,source:&JsValue){
  let source=if source.is_truthy(){source.clone()}else{blank()};
  for (field,entry) in entries(&source){
@@ -327,7 +335,7 @@ impl Core{
    if !book.is_truthy(){
     let entry=object(&[]);assign(&entry,&values)?;
     let place_clock=["bookmarks","quotes"].into_iter().filter(|field|has_own(&values,field))
-     .map(|field|number_or_zero(&get(&get(&fields,field),"at"))).fold(0.0,f64::max);
+     .map(|field|observed_place_clock(&get(&fields,field))).fold(0.0,f64::max);
     if place_clock>0.0{set(&entry,local_places::EDIT_CLOCK,&place_clock.into());}
     set(&entry,"sourceType",&"drive".into());set(&entry,"driveFileId",&id.clone().into());set(&entry,"cloudAccountId",&account_id);
     book=settle(call(&self.library,"addOrTouch",&[&entry,&object(&[("restoreRemoved",JsValue::TRUE)])])).await?;
@@ -346,7 +354,7 @@ impl Core{
     for (field,value) in entries(&values){
      if observed.has(&id.clone().into())&&json(&get(&current,&field))?!=json(&get(&observed.get(&id.clone().into()),&field))?{continue;}
      if matches!(field.as_str(),"bookmarks"|"quotes"){
-      place_clock=place_clock.max(number_or_zero(&get(&get(&fields,&field),"at")));
+      place_clock=place_clock.max(observed_place_clock(&get(&fields,&field)));
      }
      if json(&get(&current,&field))?!=json(&value)?||(field=="shelfVisualId"&&get(&book,&field)!=value){set(&patch,&field,&value);}
     }
