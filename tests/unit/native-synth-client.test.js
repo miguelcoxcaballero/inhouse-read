@@ -17,6 +17,34 @@ function fixture({block=null}={}) {
   return{client,runs,release,dispose,phon,store,ort}
 }
 describe('native natural synthesis client',()=>{
+  it('reuses independent Android output buffers and copies borrowed samples before disposal',async()=>{
+    const {client,ort}=fixture()
+    try {
+      await client.prepare('voice')
+      for(const owned of [true,false]){
+        const pcm=Float32Array.of(.25,-.5),marks=Float32Array.of(1,2)
+        const tensor=data=>({data,dispose(){if(!owned)data.fill(0)}})
+        const session={inputNames:[],outputNames:['pcm'],independentOutputBuffers:owned,
+          run:async()=>({pcm:tensor(pcm),marks:tensor(marks)})}
+        const result=await client._run(ort,session,[1,2],{},1,0,'marks')
+        expect(result.raw).toEqual(Float32Array.of(.25,-.5))
+        expect(result.durations).toEqual(Float32Array.of(1,2))
+        expect(result.raw.buffer===pcm.buffer).toBe(owned)
+        expect(result.durations.buffer===marks.buffer).toBe(owned)
+      }
+    } finally { client.dispose() }
+  })
+  it('releases all four feeds when Piper rejects a speaker request',async()=>{
+    const {client}=fixture(),released=vi.fn()
+    class Feed extends NativeTensor { dispose(){released(this)} }
+    try {
+      await client.prepare('voice')
+      const session={inputNames:['sid'],run:async()=>{throw new Error('inference failed')}}
+      await expect(client._run({Tensor:Feed},session,[1,2],{},1,3,null)).rejects.toThrow('inference failed')
+      expect(released).toHaveBeenCalledTimes(4)
+      expect(new Set(released.mock.calls.map(([feed])=>feed)).size).toBe(4)
+    } finally { client.dispose() }
+  })
   it('uses the original Piper feeds, speaker, rate and genuine PCM pipeline',async()=>{
     const {client,runs,phon,store}=fixture();await client.prepare('es_AR-davefx-medium')
     const handlers={onPlan:vi.fn(),onChunk:vi.fn(),onEnd:vi.fn(),onError:vi.fn()}

@@ -69,6 +69,7 @@ describe('native ONNX tensor transport',()=>{
     },release:(_token,id)=>event(env,{token,id,value:null}),dispose:vi.fn()}
     const ort=createNativeOrt({env,bridge}),model=Uint8Array.from({length:300001},(_,i)=>i%251)
     const session=await ort.InferenceSession.create(model)
+    expect(session.independentOutputBuffers).toBe(true)
     expect(parts.map(p=>p.offset)).toEqual([0,131072,262144])
     expect(parts.every(p=>p.data.length<=131072)).toBe(true)
     expect(parts.flatMap(p=>Array.from(p.data,c=>c.charCodeAt(0)))).toEqual([...model])

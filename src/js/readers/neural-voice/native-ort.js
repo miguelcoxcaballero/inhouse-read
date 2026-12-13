@@ -42,7 +42,8 @@ export class NativeTensor {
 const codec={encode:encodeTensor,decode:decodeTensor}
 const session=(state,value)=>{
   const record={value,released:false}
-  return {inputNames:value.inputNames,outputNames:value.outputNames,
+  // decodeTensor allocates fresh JS storage. NativeTensor.dispose never detaches it.
+  return {inputNames:value.inputNames,outputNames:value.outputNames,independentOutputBuffers:true,
     run:feeds=>ui().native_ort_run(state,record,feeds,codec),
     release:()=>ui().native_ort_release(state,record)}
 }

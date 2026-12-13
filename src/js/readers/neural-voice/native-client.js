@@ -35,16 +35,26 @@ export class NativeSynthClient {
   // The text -> phoneme ids of the loaded voice: Nakdimon + Hebrew rules, or espeak. The voice module calls it for
   // every marked word of a fragment, so it stays a function of the page.
   _phonemizer(kind,hebrew,phon,config){return async value=>voice().voice_host_limit_ids(kind===1?await hebrew.phonemize(value):await phon.phonemize(value,config.espeak.voice),config.num_symbols)}
-  // One Piper run on the native executor: the original feeds, a copy of the audio and of the phoneme durations.
+  // Only the Android codec allocates an independent buffer per decoded output.
+  // Other runtimes may invalidate or reuse their storage when disposed.
   async _run(ort,session,part,config,rate,speaker,durationOutput) {
-    const feeds={input:new ort.Tensor('int64',BigInt64Array.from(part,BigInt),[1,part.length]),input_lengths:new ort.Tensor('int64',BigInt64Array.of(BigInt(part.length)),[1]),scales:new ort.Tensor('float32',voice().voice_host_piper_scales(config.inference||{},rate),[3])}
-    if(session.inputNames.includes('sid'))feeds.sid=new ort.Tensor('int64',BigInt64Array.of(BigInt(speaker||0)),[1])
-    const out=await session.run(feeds)
-    const tensor=out[session.outputNames[0]],raw=new Float32Array(tensor.data)
-    const durations=durationOutput&&out[durationOutput]?new Float32Array(out[durationOutput].data):null
-    for(const value of Object.values(out))value.dispose?.()
-    for(const value of Object.values(feeds))value.dispose?.()
-    return {raw,durations}
+    const feeds={}
+    let out
+    try {
+      feeds.input=new ort.Tensor('int64',BigInt64Array.from(part,BigInt),[1,part.length])
+      feeds.input_lengths=new ort.Tensor('int64',BigInt64Array.of(BigInt(part.length)),[1])
+      feeds.scales=new ort.Tensor('float32',voice().voice_host_piper_scales(config.inference||{},rate),[3])
+      if(session.inputNames.includes('sid'))feeds.sid=new ort.Tensor('int64',BigInt64Array.of(BigInt(speaker||0)),[1])
+      out=await session.run(feeds)
+      const samples=({data})=>session.independentOutputBuffers===true && data instanceof Float32Array
+        ? data : new Float32Array(data)
+      const raw=samples(out[session.outputNames[0]])
+      const durations=durationOutput && out[durationOutput] ? samples(out[durationOutput]) : null
+      return {raw,durations}
+    } finally {
+      if(out)for(const value of Object.values(out))value?.dispose?.()
+      for(const value of Object.values(feeds))value.dispose?.()
+    }
   }
   dispose() { ui().native_client_dispose(this) }
 }

@@ -73,3 +73,13 @@ Prueba V8 sobre initContentFreshnessChecks con reloj, eventos y red simulados. E
 ## 1.9.3 · composición de capas de la estantería
 
 Referencia a1c620b. El shader native_room_shaders.rs devuelve vec4(0.) antes de leer una capa desactivada. Se retira su DataTexture auxiliar de 1×1 y se reutiliza el primer fotograma validado. Sin cambios en shader, resolución, tiempos ni aserciones de energía. En V8 con renderizador y política de geometría simulados, 100 ciclos con 3, 2 y 1 capas (300 composiciones) mantienen todas las capas activas y sus indicadores. Identidades de textura incluidas las tres capturas: 4 → 3. Tras dispose: 0 en ambos casos. Repetir con tests/unit/native-room-cache.test.js y shelf-motion-performance:557 en Chromium. No demuestra una fuga ni confirma que explique el contador 34 → 35. Sin mediciones de VRAM ni cambios de puntuación.
+
+### Comprobación de 1.9.3 y sincronización pendiente
+
+[Despliegue de 9624bc4](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49119368580) confirmado en gh-pages. [Integración](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49119368576) en curso al preparar el siguiente cambio. En 1.9.2, live-room-sync:22 mostró dos lomos en lugar de uno al conectar el escritorio y pasó al reintentar (job 151080173231). Comprobar identificadores de Drive, manifiestos, IndexedDB y DOM antes de atribuirlo a duplicación de archivos. No deduplicar por nombre ni eliminar copias.
+
+## 1.9.4 · propiedad de los datos de voz
+
+Base 9624bc4. Cada respuesta del puente ONNX pasa por decodeTensor y NativeTensor.dispose no invalida el array. La sesión declara esa propiedad explícitamente. Piper usa directamente los Float32Array de esas respuestas y conserva la copia para las demás sesiones. Las entradas y salidas se liberan también al fallar la inferencia.
+
+Ensayo aislado V8 de NativeSynthClient._run con sesión simulada y escalas fijas. 100 llamadas con 65536 muestras Float32 y 128 duraciones por llamada. Comparar todos los valores y contar las salidas cuyo buffer difiere del original. Base 200 copias (26 265 600 bytes acumulados), candidato 0 en modo independiente y 200 en modo prestado. Al rechazar run con sid, llamadas a dispose de las entradas 0 → 4. No equivale a memoria residente, aceleración audible ni mejora de batería. Añadidas aserciones de propiedad, validez después de liberar y error en tests/unit/native-synth-client.test.js y native-ort.test.js. Mantener NV hasta completar mediciones físicas.

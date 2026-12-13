@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.4 — Menos copias de audio en Piper
+
+El sintetizador de Android reutiliza el audio y las duraciones cuando la sesión entrega búferes independientes. También libera las entradas si la inferencia falla.
+
 ## 1.9.3 — Menos texturas al restaurar la estantería
 
 La composición de la sala reutiliza una textura ya disponible cuando una capa está desactivada. El shader conserva la transparencia de esas capas.
