@@ -133,10 +133,13 @@ async function run(module, args, act = async () => {}) {
   canvasBase = canvasCount;
   const startLog = log.length, base = bases();
   const model = module.createBookModel(...args);
-  const steps = [['built', describeGraph(model, base)]];
-  await act(model, (name, result) => steps.push([name, value(result), describeGraph(model, base)]));
-  const painted = log.slice(startLog);
-  return { steps, painted };
+  try {
+    const steps = [['built', describeGraph(model, base)]];
+    await act(model, (name, result) => steps.push([name, value(result), describeGraph(model, base)]));
+    return { steps, painted:log.slice(startLog) };
+  } finally {
+    model.userData.dispose();
+  }
 }
 const value = result => result instanceof Promise ? 'promise' : result === undefined ? 'undefined' : JSON.parse(JSON.stringify(result ?? null));
 async function compare(args, act, label) {
@@ -186,7 +189,7 @@ const levels = [{ shelf:true, overview:true }, { shelf:true }, { shelf:true, ins
 it('builds every detail level of real books exactly like the original', async () => {
   // Warm the shared rasters (page edges, endpaper, normals, notch) once for both modules.
   for (const [book, style] of books) for (const options of levels) for (const module of [reference, production]) {
-    for (const url of [null, 'blob:warm']) module.createBookModel(book, style, 132, 200, 30, url, options);
+    for (const url of [null, 'blob:warm']) module.createBookModel(book, style, 132, 200, 30, url, options).userData.dispose();
   }
   for (const [book, style] of books) for (const options of levels) {
     await compare([book, style, 132, 200, 30, null, options], undefined, `${book.id} ${JSON.stringify(options)}`);

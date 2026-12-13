@@ -297,3 +297,5 @@ Se reprodujo el descarte de un estado superior a 2 MiB con 1000 libros y dos cit
 Al actualizar una posición directa, se reprodujo una regresión de portada local 15 → 11 antes de guardarla en Drive. El flujo directo conserva los bytes y la revisión local pendiente. La siguiente sincronización durable sube la portada y comprueba su revisión junto con los bytes.
 
 El build 1.9.20 pasó 176 unitarias dirigidas, incluidos los 70 escenarios diferenciales de sincronización, y seis recorridos en Chromium con un solo trabajador. Se verificaron la colocación final con el manifiesto retenido, el arrastre entre móvil y escritorio, la reapertura, los cambios y retiradas de marcadores y citas, dos pestañas sin RTC y la carga del lector en modo nocturno.
+
+La primera suite completa detectó que el contador de referencias WASM de los modelos 3D bajó de 400 a 370 mientras se ejecutaba una prueba que esperaba igualdad exacta. La suite creaba modelos de calentamiento y comparación sin liberarlos. Ahora los libera al terminar cada comparación, conserva el oráculo de igualdad y pasa las seis pruebas de ese archivo. La corrección afecta al montaje de pruebas.
