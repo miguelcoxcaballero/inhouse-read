@@ -139,8 +139,6 @@ async fn return_to_shelf(ctx:Rc<Ctx>,book_id:JsValue,options:JsValue)->R<JsValue
  // `{ pageSnapshot, book:latestBook, onPageReady } = {}`
  let options=if options.is_undefined(){obj(&[])}else{options};
  let page_snapshot=read(&options,"pageSnapshot")?;let latest_book=read(&options,"book")?;let on_page_ready=read(&options,"onPageReady")?;
- let reduced=prefers_reduced_motion();
- let durations=super::book_timing::closing(reduced);
  let wanted=book_id_text(&book_id);
  let books=array_of(&ctx.st("books"));
  let record=books.iter().find(|book|string_value(&get(book,"id"))==wanted).cloned();
@@ -184,7 +182,7 @@ async fn return_to_shelf(ctx:Rc<Ctx>,book_id:JsValue,options:JsValue)->R<JsValue
  // A 1 ms motion still needs a full 3D book, framebuffer and several frames.
  // Keep the normal handoff when no connected page covers the transition.
  let still=get(&options,"stillPage");
- if reduced && truthy(&still) && is_connected(&still) && ctx.st("returningBookId")==wanted {
+ if truthy(&still) && is_connected(&still) && ctx.st("returningBookId")==wanted && prefers_reduced_motion() {
   method(&ctx.legacy_value("returnViews"),"clear",&[])?;
   set_returning_book(&ctx,&null())?;
   super::screen_lifecycle::apply_deferred_updates(&ctx)?;
@@ -196,6 +194,7 @@ async fn return_to_shelf(ctx:Rc<Ctx>,book_id:JsValue,options:JsValue)->R<JsValue
   if !absent(&on_page_ready){call(&on_page_ready,"onPageReady",&[])?;}
   return Ok(JsValue::TRUE);
  }
+ let durations=super::book_timing::closing(prefers_reduced_motion());
  ctx.scene_call("flush",&[])?;
  let rect_value=rect(&spine)?;
  let scene=ctx.scene();

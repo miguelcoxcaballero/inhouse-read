@@ -9,6 +9,39 @@ const book=page=>page.evaluate(async()=>{const db=await new Promise(resolve=>{co
 import {roomProbe} from './helpers/live-room-probe.mjs';
 import {watchFrames,waitOnFrameClock} from './helpers/frame-clock.mjs';
 
+// Keep the original assertion and timeout. On failure distinguish duplicate
+// DOM spines from persisted records or separate uploads in the test Drive.
+async function expectOneSyncedBook(page, drive, options) {
+  try {
+    await expect(page.locator('.ihr-spine')).toHaveCount(1,options)
+  } catch (failure) {
+    try {
+      const state=await page.evaluate(async()=>{
+        const spines=Array.from(document.querySelectorAll('.ihr-spine'),node=>node.dataset.bookId)
+        const db=await new Promise((resolve,reject)=>{
+          const request=indexedDB.open('inhouse-read')
+          request.onupgradeneeded=()=>request.transaction.abort()
+          request.onsuccess=()=>resolve(request.result)
+          request.onerror=()=>reject(request.error)
+        })
+        try {
+          const records=await new Promise((resolve,reject)=>{
+            const request=db.transaction('books').objectStore('books').getAll()
+            request.onsuccess=()=>resolve(request.result)
+            request.onerror=()=>reject(request.error)
+          })
+          return {spines,books:records.map(({id,driveFileId,shelfVisualId})=>({id,driveFileId,shelfVisualId}))}
+        } finally { db.close() }
+      })
+      const uploads=[...drive.files.values()].filter(file=>file.mimeType==='application/pdf')
+        .map(({id,md5Checksum})=>({id,md5Checksum}))
+      const manifests=drive.manifests().map(m=>m.books.map(row=>row.driveFileId))
+      console.log('Shelf identity mismatch',JSON.stringify({state,uploads,manifests}))
+    } catch (diagnostic) { console.warn('Shelf diagnostics unavailable',diagnostic.message) }
+    throw failure
+  }
+}
+
 test('mobile and desktop stream held-book movement and converge poses and reading progress while open',async({browser},info)=>{
  test.setTimeout(240000);let delayLibrary=false,libraryWrites=0,pendingWrites=0;const drive=driveServer({beforeUpload:async metadata=>{if(metadata.name?.startsWith('library-v1-')){libraryWrites++;pendingWrites++;try{if(delayLibrary)await new Promise(r=>setTimeout(r,5000))}finally{pendingWrites--}}}}),contexts=[],errors=[];
  try{
@@ -19,7 +52,7 @@ test('mobile and desktop stream held-book movement and converge poses and readin
   const source=await book(a),initial=await row(a);expect(source.driveFileId).toBeTruthy();expect(initial).toBeTruthy();
   const desktop=await browser.newContext({viewport:{width:1000,height:900},hasTouch:true,deviceScaleFactor:1});contexts.push(desktop);await drive.connect(desktop);
   const b=await desktop.newPage();await roomProbe(b);b.on('console',m=>{if(m.text().startsWith('Direct room'))console.log('desktop',m.text())});b.on('pageerror',e=>errors.push(e.message));await b.emulateMedia({reducedMotion:'reduce'});await b.goto(PEER_URL);
-  await expect(b.locator('.ihr-spine')).toHaveCount(1,{timeout:SYNCED_FIRST_SHELF});await quietShelf(b.locator('.ihr-bookshelf-scene'));
+  await expectOneSyncedBook(b,drive,{timeout:SYNCED_FIRST_SHELF});await quietShelf(b.locator('.ihr-bookshelf-scene'));
   const restored=await book(b);expect(restored.id).not.toBe(source.id);expect(restored.driveFileId).toBe(source.driveFileId);expect(restored.shelfVisualId).toBe(source.id);
   await expect.poll(async()=>Number(await b.locator('.ihr-spine').getAttribute('data-scene-lean'))).toBeCloseTo(initial[7],3);
   await expect.poll(()=>a.evaluate(()=>globalThis.__roomChannels.some(c=>c.readyState==='open')),{timeout:45000}).toBe(true);
@@ -107,7 +140,7 @@ test('duplicate local tabs stream the held book even when RTC cannot open',async
  try{
   const a=await context.newPage();await a.emulateMedia({reducedMotion:'reduce'});await seedShelf(a,{single:true});
   await expect.poll(()=>drive.manifests().some(m=>m.books.length>0),{timeout:30000}).toBe(true)
-  const b=await context.newPage();await b.emulateMedia({reducedMotion:'reduce'});await b.goto(URL);await expect(b.locator('.ihr-spine')).toHaveCount(1);await quietShelf(b.locator('.ihr-bookshelf-scene'))
+  const b=await context.newPage();await b.emulateMedia({reducedMotion:'reduce'});await b.goto(URL);await expectOneSyncedBook(b,drive);await quietShelf(b.locator('.ihr-bookshelf-scene'))
   const p=await visibleMiddleBookPoint(a),touch=await context.newCDPSession(a);expect(p).toBeTruthy()
   await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:p.x,y:p.y,id:1}]});await expect(a.locator('.ihr-spine')).toHaveClass(/is-lifted/)
   await expect.poll(async()=>Math.abs(Number(await b.locator('.ihr-spine').getAttribute('data-scene-lean'))),{timeout:3000}).toBeLessThan(.01)

@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.6 — Preparación de animaciones bajo demanda
+
+El regreso directo evita calcular las fases de animación. Si el lector necesita animar el retorno, consulta la preferencia de movimiento justo antes de prepararlo.
+
 ## 1.9.5 — Regreso directo con movimiento reducido
 
 Al cerrar un libro con movimiento reducido, la página permanece visible mientras se prepara la estantería. Cuando la página y el hueco del libro están listos, se muestra el lomo sin crear la animación 3D de vuelta.
