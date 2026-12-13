@@ -46,7 +46,7 @@ jobs:
           echo "Artefacto de producción: $(find dist -type f | wc -l) archivos, $(du -sh dist | cut -f1)"
 
       - name: Verify Android imports and voice event ordering
-        run: npx vitest run tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/neural-voice-player.test.js tests/unit/neural-native-player.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js tests/unit/reader-lazy-policy-wasm.test.js tests/unit/reader-experience.test.js tests/unit/rust-methods-dispatch.test.js
+        run: npx vitest run tests/unit/idle-startup.test.js tests/unit/idle-startup-rust-handoff.test.js tests/unit/cloud-native.test.js tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/neural-voice-player.test.js tests/unit/neural-native-player.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js tests/unit/reader-lazy-policy-wasm.test.js tests/unit/reader-experience.test.js tests/unit/rust-methods-dispatch.test.js
 
       - name: Protect concurrent reading marks across Drive and direct delivery
         run: npx vitest run tests/unit/library-backup.test.js tests/unit/live-room-native.test.js tests/unit/cloud-sync.test.js tests/unit/cloud-differential.test.js
@@ -63,7 +63,7 @@ jobs:
           npx playwright install --with-deps chromium
           npx playwright test tests/e2e/rust-app-reader-close.spec.mjs tests/e2e/reader-loading.spec.mjs --workers=1 --retries=0
 
-          npx playwright test tests/e2e/cold-reader-return-readiness.spec.mjs --workers=1 --retries=0
+          npx playwright test tests/e2e/rust-cloud-startup.spec.mjs tests/e2e/cold-reader-return-readiness.spec.mjs --workers=1 --retries=0
           node scripts/pcm-encoding.bench.mjs
           npx playwright test tests/e2e/shelf-zoom.spec.mjs -g 'a finger flick|reuses the full-density framebuffer' --workers=1 --retries=0
 

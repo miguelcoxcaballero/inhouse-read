@@ -52,29 +52,36 @@ export function shelfPresented() {
   return state.presented = new Promise(resolve => {
     const started = performance.now()
     const view = ownerDocument.defaultView
-    let observer, watchdog
+    let observer, watchdog, frame
     const finish = ready => {
       observer?.disconnect()
+      if (frame !== undefined) view.cancelAnimationFrame(frame)
       clearTimeout(watchdog)
       view?.removeEventListener('pagehide', pageHidden)
       resolve(ready)
     }
     const pageHidden = event => { if (!event.persisted) finish(false) }
-    const check = () => {
+    const check = (changed = false) => {
       // A discarded document cannot present a frame or own startup tasks.
       const result = getRustShelf()?.startup_presented_check(ownerDocument, started) ?? (() => {
         if (globalThis.document !== ownerDocument) return -1
         const canvas = ownerDocument.querySelector('canvas.ihr-bookshelf-scene')
         return Number(canvas?.dataset.renderCount) > 0 || performance.now() - started > 8000 ? 1 : 0
       })()
-      if (result) finish(result > 0)
+      // renderCount is written during rendering. Mutation callbacks run
+      // before paint, so release optional downloads on the next frame.
+      // Keep the original deadline for suspended tabs and missing WebGL.
+      if (result > 0 && changed && view?.requestAnimationFrame) {
+        observer.disconnect()
+        frame = view.requestAnimationFrame(() => finish(globalThis.document === ownerDocument))
+      } else if (result) finish(result > 0)
       return result !== 0
     }
     if (check()) return
     // Both the JS bootstrap and the adopted Rust policy watch the same DOM
     // frame. Keep one fallback deadline for a room that cannot use WebGL.
     if (view?.MutationObserver) {
-      observer = new view.MutationObserver(check)
+      observer = new view.MutationObserver(() => check(true))
       observer.observe(ownerDocument.getElementById('bookshelf-root') || ownerDocument, {
         childList:true, subtree:true, attributes:true, attributeFilter:['data-render-count']
       })

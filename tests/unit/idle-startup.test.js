@@ -25,7 +25,13 @@ describe('startup tasks belong to their document', () => {
     expect(first).toBe(second); expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(7900);
     expect(timer.mock.calls.map(([,delay]) => delay)).toEqual([8000]);
-    frame();
+    const released = vi.fn()
+    first.then(released)
+    frame()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(released).toHaveBeenCalledOnce()
     expect(await first).toBe(true); expect(vi.getTimerCount()).toBe(0);
   });
   it('retains the original eight-second fallback when WebGL is unavailable', async () => {

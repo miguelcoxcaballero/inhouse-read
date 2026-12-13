@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.29 — Primer fotograma antes del trabajo en segundo plano
+
+La estantería espera al siguiente fotograma tras detectar que el lienzo se ha dibujado antes de liberar las tareas pendientes de arranque. Se conserva el límite de espera de ocho segundos si el navegador no consigue dibujar.
+
 ## 1.9.28 — Preparación del lector al abrir desde Android
 
 Si Android tiene un archivo pendiente al arrancar en primer plano, el lector empieza a cargar sus controles mientras se prepara la estantería. El importador conserva el control de los datos y de la confirmación de entrega.
