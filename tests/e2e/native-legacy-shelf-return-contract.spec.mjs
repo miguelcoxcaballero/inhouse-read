@@ -85,7 +85,18 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
   await page.goto(process.env.IHR_TEST_URL || '/')
   await page.evaluate(() => window.__nativeShelfFixtureReady)
   const spine = page.locator(`.ihr-spine[data-book-id="${BOOK_ID}"]`)
-  await expect(spine).toBeVisible()
+  try {
+    await expect(spine).toBeVisible()
+  } catch (failure) {
+    const startup=await page.evaluate(()=>({
+      elapsedMs:performance.now(),
+      scene:Boolean(document.querySelector('.ihr-bookshelf-scene')),
+      assets:performance.getEntriesByType('resource').filter(entry=>new URL(entry.name).origin===location.origin)
+        .map(entry=>({file:new URL(entry.name).pathname.split('/').pop(),start:entry.startTime,end:entry.responseEnd}))
+    }))
+    await test.info().attach('native-shelf-startup',{body:JSON.stringify(startup),contentType:'application/json'})
+    throw failure
+  }
   const initialRoom = await page.evaluate(() => {
     const shelf = document.querySelector('.ihr-bookshelf-scene')
     const room = document.querySelector('.ihr-bookshelf-native-room-canvas'), gl = room?.getContext('webgl2')
