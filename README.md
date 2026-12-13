@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.21 — Giro de estantería en equipos lentos
+
+Si la estantería tarda al menos un cuarto de segundo en dibujar cada imagen durante tres fotogramas consecutivos, el giro avanza más en cada paso. Conserva la posición de desplazamiento al volver a la vista frontal.
+
 ## 1.9.20 — Lectura compartida en directo
 
 Los dos lectores abiertos incorporan los marcadores y las citas que el otro dispositivo añade o retira. La conexión directa divide las bibliotecas grandes en mensajes y envía los cambios recientes primero. Las portadas editadas localmente se conservan hasta que Drive pueda guardarlas.

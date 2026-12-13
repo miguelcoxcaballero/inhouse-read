@@ -416,3 +416,44 @@ function packRowsLike(row) {
   return new Float64Array([Number(top), Number(bottom), Number(left), Number(right), Number(ceiling ?? top), Number(padding),
     (left !== undefined ? 1 : 0) | (right !== undefined ? 2 : 0) | (ceiling != null ? 4 : 0) | (padding !== undefined ? 8 : 0)])
 }
+
+describe('turn clock under sustained rendering stalls',()=>{
+  it('keeps the normal 700 ms turn and bounds an isolated stall',()=>{
+    for(const times of [[...Array(42)].map((_,i)=>(i+1)*16),[16,5016,5032,5048,5064],[300,600,616,916,1216]]) {
+      const scene=new rustShelf.RustScene(390,700,390,250,false,false,0)
+      try {
+        scene.setMode(true,true,0,120)
+        const state={from:0,to:1,elapsed:0,lastFrame:0,scrollFrom:120,scrollTo:0}
+        for(const now of times) {
+          const expected=ref.stepTransition(state,now)
+          expect(scene.stepTurn(now)).toBe(expected.scrollPan)
+          expect(scene.progress).toBe(expected.progress)
+        }
+        expect(scene.turning).toBe(true)
+        if(times.at(-1)===672) {
+          expect(scene.stepTurn(700)).toBe(0)
+          expect(scene.turning).toBe(false)
+        }
+      } finally {scene.free()}
+    }
+  })
+  it('reaches both endpoints after eight consistently slow paints and restores scroll',()=>{
+    const scene=new rustShelf.RustScene(390,700,390,250,false,false,0)
+    try {
+      let now=0
+      for(const toDiagonal of [true,false]){
+        scene.setMode(toDiagonal,true,now,toDiagonal?120:0)
+        let previous=scene.progress
+        for(let i=1;i<=8;i++){
+          now+=2000
+          const scroll=scene.stepTurn(now)
+          expect(scene.turning).toBe(i<8)
+          expect(toDiagonal?scene.progress>previous:scene.progress<previous).toBe(true)
+          expect(scroll).toBeCloseTo(120*(1-scene.progress),8)
+          previous=scene.progress
+        }
+        expect(scene.progress).toBe(toDiagonal?1:0)
+      }
+    } finally {scene.free()}
+  })
+})

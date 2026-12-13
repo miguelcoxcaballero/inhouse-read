@@ -303,3 +303,10 @@ El build 1.9.20 pasó 176 unitarias dirigidas, incluidos los 70 escenarios difer
 La primera suite completa detectó que el contador de referencias WASM de los modelos 3D bajó de 400 a 370 mientras se ejecutaba una prueba que esperaba igualdad exacta. La suite creaba modelos de calentamiento y comparación sin liberarlos. Ahora los libera al terminar cada comparación, conserva el oráculo de igualdad y pasa las seis pruebas de ese archivo. La corrección afecta al montaje de pruebas.
 
 La misma ejecución encontró un doble de pruebas RTC que todavía exponía el último paquete como texto. El doble ahora ofrece los dos mensajes del estado dividido y comprueba su cola binaria al abrir el canal. Pasaron 80 pruebas de protocolo, transporte y RTC tras actualizarlo.
+
+
+## 1.9.21 · Giro de estantería en equipos lentos
+
+En las ejecuciones de 1.9.7 y 1.9.8 con GPU por software, el segundo giro a densidad completa seguía en 0,9851 y 0,9988 al agotar 30 s. El reloj aceptaba como máximo 50 ms de cada intervalo. Ahora acepta hasta 100 ms desde el tercer intervalo consecutivo de 250 ms o más, y vuelve al límite anterior en el primer intervalo normal. En la simulación con intervalos fijos de 250 y 2.000 ms pasa de 14 a 8 pasos. Los ensayos a 8,33, 16, 50 y 100 ms no cambian. Esto mide la progresión lógica, no FPS físicos. Antes del despliegue se exige equivalencia en las secuencias de referencia y el recorrido de ida y vuelta a densidad completa en Chromium. Registrar el reloj de entrada si falla el ensayo de inercia.
+
+En [producción 1.9.19](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49146381447/job/151189861088) las muestras del vídeo EPUB conservaron el fondo oscuro. En el arranque las tareas más largas duraron 1.446 ms en el perfil PDF y 2.158 ms en el perfil EPUB con GPU por software. El arranque sigue pendiente.

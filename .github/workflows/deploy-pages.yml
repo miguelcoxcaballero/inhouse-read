@@ -59,8 +59,11 @@ jobs:
 
       - name: Verify the compiled reader closes and reopens at the saved page
         run: |
+          npx vitest run tests/unit/scene-view-wasm.test.js tests/unit/scene-begin-wasm.test.js
           npx playwright install --with-deps chromium
           npx playwright test tests/e2e/rust-app-reader-close.spec.mjs tests/e2e/reader-loading.spec.mjs --workers=1 --retries=0
+
+          npx playwright test tests/e2e/shelf-zoom.spec.mjs -g 'reuses the full-density framebuffer' --workers=1 --retries=0
 
       # Publica directamente a la rama gh-pages, que GitHub Pages sirve sin
       # más procesamiento (Settings -> Pages -> Source = esa rama). Es el

@@ -1,7 +1,7 @@
 //! The live shelf scene's view: where the camera frames the furniture, how a turn between the
 //! frontal and the diagonal view advances, the inspection zoom and pan, the drop guide and the
 //! boxes the projected buttons are fitted to. Three objects, the DOM and every canvas stay in
-//! JavaScript; each value here follows the original arithmetic exactly (f64 operation order,
+//! JavaScript; the geometry follows the original arithmetic exactly (f64 operation order,
 //! `Math.min`/`Math.max` semantics, the host's own `Math.cos`/`Math.sin`/`Math.hypot`/`Math.round`).
 use wasm_bindgen::prelude::*;
 use js_sys::Array;
@@ -131,7 +131,7 @@ fn drop_marker(row:&[f64],width:f64,depth:f64,x:f64,undershelf:bool)->[f64;6]{
   (if undershelf{-1.0}else{1.0})*height/2.0,height,if undershelf{-1.0}else{1.0}]
 }
 
-struct Transition{from:f64,to:f64,elapsed:f64,last_frame:f64,scroll_from:f64,scroll_to:f64}
+struct Transition{slow_frames:u8,from:f64,to:f64,elapsed:f64,last_frame:f64,scroll_from:f64,scroll_to:f64}
 
 /// The scene's view state: the turn between the frontal and the diagonal camera, the inspection
 /// zoom and pan, the drop guide and the sizes everything is fitted to.
@@ -220,7 +220,7 @@ impl RustScene{
   if isometric&&!was{self.frontal_scroll=scroll_top;}
   let scroll_to=if isometric{0.0}else{self.frontal_scroll};
   if !animate{self.progress=target;self.transition=None;}
-  else{self.transition=Some(Transition{from:self.progress,to:target,elapsed:0.0,last_frame:now,scroll_from:scroll_top,scroll_to});}
+  else{self.transition=Some(Transition{slow_frames:0,from:self.progress,to:target,elapsed:0.0,last_frame:now,scroll_from:scroll_top,scroll_to});}
   scroll_to
  }
  /// One frame of the turn, on the bounded clock the insertion and trash animations use.
@@ -228,7 +228,13 @@ impl RustScene{
  #[wasm_bindgen(js_name=stepTurn)]
  pub fn step_turn(&mut self,now:f64)->Option<f64>{
   let t=self.transition.as_mut()?;
-  t.elapsed+=jmin(50.0,jmax(0.0,now-t.last_frame));
+  let delta=jmax(0.0,now-t.last_frame);
+  // A single shader compile or a suspended tab must not skip the turn.
+  // At four frames per second or below for three successive frames,
+  // keep the easing curve but allow up to 1/7 of the turn per redraw.
+  t.slow_frames=if delta>=250.0{t.slow_frames.saturating_add(1)}else{0};
+  let cap=if t.slow_frames>=3{100.0}else{50.0};
+  t.elapsed+=jmin(cap,delta);
   t.last_frame=now;
   let k=cl(t.elapsed/DURATION,0.0,1.0);
   self.progress=t.from+(t.to-t.from)*ease(k);

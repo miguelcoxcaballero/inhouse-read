@@ -89,6 +89,7 @@ test('a finger flick coasts and a fresh touch stops it without losing the fitted
   } catch (failure) {
     const trace=await canvas.evaluate(node=>({events:window.flickInputTrace,pan:node.dataset.inspectionPan,
       moving:node.dataset.inspectionMoving,miss:node.dataset.inspectionCacheMissReason}));
+    console.error('Shelf flick trace',JSON.stringify(trace));
     await testInfo.attach('flick-input-clock',{body:JSON.stringify(trace),contentType:'application/json'});
     throw failure;
   }
