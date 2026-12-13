@@ -23,7 +23,7 @@ import {
 } from './local-folder-store.js'
 import { initAndroidUpdateChecks, offerAvailableAndroidUpdate, closeAndroidUpdateSettings } from './android-update.js'
 import { initContentFreshnessChecks } from './content-freshness.js'
-import { registerOfflineShell } from './offline-shell.js'
+import { registerOfflineShell, waitForRenderedShelf } from './offline-shell.js'
 import { initAndroidFileImports } from './android-file-import.js'
 import { createNativeImportShelfGate } from './native-import-shelf-gate.js'
 import { initReadingDisplay } from './reading-display.js'
@@ -545,7 +545,11 @@ runAfterFirstFrame([
   () => { void loadRustCore(); void loadRustDecorCore(); profileView.warm() }, // reuse early instance, or bounded recovery after a failure
   () => readingExperience.prefetch(),
   () => loadPlantCatalogModule().catch(() => {}),
-  () => registerOfflineShell().catch(error => console.warn('No se pudo guardar la app para abrirla sin conexión:', error))
+  () => registerOfflineShell({ready:async () => {
+    if (!await waitForRenderedShelf(els.bookshelfRoot, () => Boolean(app.shelf))) return false
+    await shelfWorkReady()
+    return !app.appDisposed
+  }}).catch(error => console.warn('No se pudo guardar la app para abrirla sin conexión:', error))
 ])
 initReadingDisplay()
 stopAndroidImports = initAndroidFileImports({

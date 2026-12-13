@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { settledGeometryLength } from '../../tests/e2e/helpers/settled-geometry-length.mjs';
 
 // CPU profile of a warm reload of a seeded shelf, from navigation to the first quiet room (main
@@ -8,6 +9,8 @@ const BOOKS = Number(process.env.PERF_BOOKS || 36);
 const THROTTLE = Number(process.env.PERF_THROTTLE || 4);
 const ROUNDS = Number(process.env.PERF_ROUNDS || 3);
 const DPR = Number(process.env.PERF_DPR || 1);
+const TRACE_OFFLINE_REGISTRATION = process.env.PERF_TRACE_OFFLINE_REGISTRATION === '1';
+const SHELF_MODULE_DELAY = Number(process.env.PERF_SHELF_MODULE_DELAY || 0);
 const TRACE_SHADER = process.env.PERF_TRACE_SHADER === '1';
 const TRACE_CANVAS = process.env.PERF_TRACE_CANVAS === '1';
 const CAPTURE_SCENE = process.env.PERF_CAPTURE_SCENE === '1';
@@ -87,6 +90,20 @@ test('scene startup cost', async ({ page }) => {
       };
     });
     first.observe(document,{subtree:true,attributes:true,attributeFilter:['data-render-count']});
+  });
+  if (TRACE_OFFLINE_REGISTRATION) await page.addInitScript(() => {
+    const registration = window.offlineRegistrationTrace = [];
+    if (!navigator.serviceWorker) return;
+    // Sample the handoff without starting a 39 MB download in this diagnostic.
+    navigator.serviceWorker.register = async url => {
+      const scene = document.querySelector('.ihr-bookshelf-scene');
+      registration.push({at:performance.now(),url:String(url),renderCount:Number(scene?.dataset.renderCount)||0});
+      return {};
+    };
+  });
+  if (SHELF_MODULE_DELAY > 0) await page.route('**/assets/inhouse_read_shelf_bg-*.wasm',async route => {
+    await sleep(SHELF_MODULE_DELAY);
+    await route.continue();
   });
   if (TRACE_CANVAS) await page.addInitScript(() => {
     const prototype = globalThis.CanvasRenderingContext2D?.prototype;
@@ -194,7 +211,9 @@ test('scene startup cost', async ({ page }) => {
       await expect(page.locator('.ihr-spine')).toHaveCount(BOOKS);
       await page.screenshot({path:`${process.env.PERF_OUT}.${round}.png`});
     }
-    results.push({ round, firstFrameMs, quietMs, firstPaint, shaderQueries:shaderTrace?.queries, shaderTrace, canvasCopies });
+    if (TRACE_OFFLINE_REGISTRATION) await page.waitForFunction(()=>window.offlineRegistrationTrace.length>0);
+    const offlineRegistration = TRACE_OFFLINE_REGISTRATION ? await page.evaluate(()=>window.offlineRegistrationTrace) : undefined;
+    results.push({ round, firstFrameMs, quietMs, firstPaint, shaderQueries:shaderTrace?.queries, shaderTrace, canvasCopies, offlineRegistration });
     console.log(`startup #${round}: first scene frame ${firstFrameMs} ms, quiet ${quietMs} ms`);
     await session.detach();
   }

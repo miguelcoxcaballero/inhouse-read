@@ -50,6 +50,36 @@ describe('startup tasks belong to their document', () => {
     await vi.advanceTimersByTimeAsync(50); expect(order).toEqual([1]);
     await vi.advanceTimersByTimeAsync(50); await pending; expect(order).toEqual([1,2]); expect(warning).toHaveBeenCalledOnce();
   });
+  it('does not start offline downloads while the 3D shelf still has no frame', async () => {
+    const {registerOfflineShell,waitForRenderedShelf}=await import('../../src/js/offline-shell.js');
+    const register=vi.fn().mockResolvedValue({active:{}});
+    document.body.innerHTML='<main><canvas class="ihr-bookshelf-scene" data-render-count="0"></canvas></main>';
+    const root=document.querySelector('main');
+    const work=startup.runAfterFirstFrame([() => registerOfflineShell({
+      navigator:{serviceWorker:{register}}, location:new URL('https://read.test/inhouse-read/'),
+      base:'/inhouse-read/', production:true, ready:() => waitForRenderedShelf(root,() => true)
+    })]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(register).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    root.querySelector('canvas').dataset.renderCount='1';
+    await work;
+    expect(register).toHaveBeenCalledOnce();
+  });
+
+  it('allows offline registration after a static shelf mounts without WebGL', async () => {
+    const {waitForRenderedShelf}=await import('../../src/js/offline-shell.js');
+    let mounted=false;
+    const done=vi.fn();
+    const work=waitForRenderedShelf(document.body,() => mounted).then(done);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).not.toHaveBeenCalled();
+    document.body.innerHTML='<main class="ihr-bookshelf">Sin libros</main>';
+    mounted=true;
+    await work;
+    expect(done).toHaveBeenCalledWith(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 it('parks optional work without background polling and rechecks a queued idle callback',async()=>{
