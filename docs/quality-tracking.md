@@ -369,11 +369,11 @@ El despliegue de Pages de 1.9.22 terminó 15 min y 2 s después del inicio de su
 
 La 1.9.22 se verificó en el dominio de producción con `main-r1rAS1Ey.js` y `shelf-launch-cache-DRt_abRf.js`. PDF en móvil y EPUB en escritorio abrieron y cerraron sin errores de página.
 
-La 1.9.23 se verificó en producción con `main-Cn14_22I.js` y `shelf-launch-cache-lKb1f8ZE.js`. El verificador oficial y la ejecución independiente abrieron y cerraron un PDF móvil y un EPUB de escritorio sin errores de página. [Verificación oficial](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49153702375/job/151211915162) · [Propagación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49155484125).
-
 Sobre el build final 1.9.24, Chromium volvió a comprobar los movimientos simultáneos. El tercer perfil recuperó las dos poses del manifiesto con sus coordenadas exactas. El recorrido de ida y vuelta entre la vista frontal y la isométrica conservó el mismo canvas con DPR ≥3 y sus dimensiones físicas, sin copias de textura durante la vuelta a la vista frontal.
 
 En un par adicional con las mismas entradas y el mismo equipo, se midió primero el candidato y después el control. Con la corrección, los repintados bajaron de 33 a 4 y las composiciones subieron de 4 a 33 en el paneo de 36 muestras. P50 y P95 bajaron de 41,5 y 133,4 ms a 2,4 y 98,8 ms. El P99 pasó de 185,5 a 426,9 ms en ese par. Los callbacks dentro del presupuesto pasaron de 17/50 a 36/48. El límite de 8,33 ms sigue sin acreditarse.
+
+En un build local de la 1.9.24, Chromium Linux con SwiftShader a DPR 3 completó 30 reaperturas del mismo PDF. Cada apertura recuperó la página 2 y cada cierre retiró las capas de retorno. El archivo mantuvo su SHA-256 `60bfbe266a9e17688bae7d003d2aab3121c1095fa280a064d5a5d2b8571b72e6`. La suma del PSS de los procesos de Chromium fue 791 946 KiB tras la importación, 931 243 KiB tras cinco rondas y 964 197 KiB al final. El heap JS tras GC pasó de 12 040 592 a 14 039 712 y 14 790 180 bytes. Entre las muestras 5 y 30 el PSS aumentó un 3,54 % y el heap un 5,35 %. Las dos muestras tenían 1 894 nodos DOM. Reproducir con `node scripts/perf/measure-reader-lifetime.mjs URL 1.9.24 pdf`. La memoria en dispositivos físicos y la serie equivalente de EPUB quedan pendientes.
 
 
 ## 1.9.25 · Envío de audio al reproductor de Android
@@ -383,6 +383,8 @@ La ruta anterior volvía a copiar el fragmento en WASM y creaba una secuencia UT
 En [el gesto de 1.9.21](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49149521933/job/151192952211) el último sondeo externo leyó 60 px, pero la traza al fallar mostró 195 px en ambos intentos. Medir la primera posición que supera el desplazamiento del dedo en más de un píxel desde pointerup con MutationObserver. Se mantienen los tres segundos máximos y el segundo toque para detener el movimiento. La publicación exige también este recorrido.
 
 En [producción 1.9.23](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49153702375/job/151211915162) se confirmó la versión a los 431 s del inicio del sondeo. Abrieron y cerraron PDF y EPUB. La suite unitaria pasó 9.564 pruebas con seis omitidas. Las tareas largas de arranque llegaron a 2.063 y 3.000 ms con renderizado por software. Las categorías siguen sin puntuación verificada.
+
+La ejecución independiente de la 1.9.23 cargó `main-Cn14_22I.js` y `shelf-launch-cache-lKb1f8ZE.js` y comprobó el PDF móvil y el EPUB de escritorio sin errores de página. [Propagación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49155484125).
 
 ## En preparación · Trabajo diferido en la estantería
 
