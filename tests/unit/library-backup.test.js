@@ -21,9 +21,9 @@ function device() {
   const library = new LibraryStore(`backup-${++sequence}`), storage = memoryStorage()
   stores.push(library)
   const cloud = new CloudSync(library); cloud.setProfile({ id:'account' })
-  const onSettings = vi.fn()
-  const backup = new LibraryBackup(library, cloud, { storage, onSettings })
-  return { library, storage, cloud, backup, onSettings, sync:() => backup.sync('account') }
+  const onSettings = vi.fn(), onChange = vi.fn()
+  const backup = new LibraryBackup(library, cloud, { storage, onSettings, onChange })
+  return { library, storage, cloud, backup, onSettings, onChange, sync:() => backup.sync('account') }
 }
 async function add(d, name = 'book.epub') {
   return d.library.addOrTouch({ sourceType:'local', name, title:'The Book', author:'Author', mimeType:'application/epub+zip',
@@ -558,6 +558,46 @@ it('recovers reader edits from IndexedDB after closing before the room capture',
  expect(reopened.readingPlaceEdits).toBeNull()
  const fresh=device();await fresh.sync()
  expect((await fresh.library.listAll())[0].quotes.map(quote=>quote.id).sort()).toEqual(['offline','peer'])
+})
+
+it('applies one checkpoint part without revisiting tombstones for unrelated books',async()=>{
+ const count=160,deviceWithShelf=device(),b=device()
+ for(let index=0;index<count;index++){
+  const driveFileId=`book-${index}`
+  await deviceWithShelf.library.addOrTouch({sourceType:'drive',driveFileId,cloudAccountId:'account',name:`${driveFileId}.pdf`})
+ }
+ await deviceWithShelf.sync();await b.sync()
+ const library=await b.library.listAll();expect(library).toHaveLength(count)
+ const [first,second]=library
+ const part=(book,page)=>({schemaVersion:1,deviceId:'peer',settings:{},books:[{
+  driveFileId:book.driveFileId,fields:{readingPosition:{value:{fraction:page/100,locator:{kind:'pdf-page',value:page},updatedAt:100000},at:100000,device:'peer'}}
+ }]})
+ const removals=vi.spyOn(b.library,'listRemoved')
+ await b.backup.receiveSnapshot('account',part(first,82))
+ expect((await b.library.get(first.id)).locator).toEqual({kind:'pdf-page',value:82})
+ expect((await b.library.get(second.id)).locator??null).toBeNull()
+ expect(removals).toHaveBeenCalledTimes(2)
+ removals.mockClear()
+ await b.backup.receiveSnapshot('account',part(second,71))
+ expect((await b.library.get(second.id)).locator.value).toBe(71)
+ expect((await b.library.get(first.id)).locator.value).toBe(82)
+ expect(removals).toHaveBeenCalledTimes(2)
+ await b.sync()
+ expect((await b.library.get(first.id)).locator.value).toBe(82)
+ expect((await b.library.get(second.id)).locator.value).toBe(71)
+})
+
+it('does not refresh the whole shelf for a replay of a directly applied position',async()=>{
+ const a=device(),source=await add(a);await a.sync();const b=device();await b.sync()
+ b.onChange.mockClear()
+ await a.library.updateProgress(source.id,.7,{kind:'epub',value:'chapter-7'})
+ a.backup.markBookChanged('account',source.id,['progressFraction','locator','progressUpdatedAt'])
+ const state=await a.backup.captureRoom('account')
+ await b.backup.receiveSnapshot('account',state)
+ expect(b.onChange).toHaveBeenCalledOnce()
+ await b.backup.receiveSnapshot('account',state)
+ expect(b.onChange).toHaveBeenCalledOnce()
+ expect((await b.library.listAll())[0]).toMatchObject({progressFraction:.7,locator:{value:'chapter-7'}})
 })
 it('does not republish a passive stale page with a new timestamp after a direct progress update',async()=>{
  const a=device(),original=await add(a);await a.sync();const b=device();await b.sync();const [remote]=await b.library.listAll()

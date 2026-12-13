@@ -8,7 +8,7 @@
 use std::{cell::{Cell,RefCell},rc::Rc};
 use wasm_bindgen::prelude::*;
 use js_sys::{Array,Map,Object,Promise,Set};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap,BTreeSet};
 #[path="library_backup_live.rs"]mod live;
 #[path="backup_places.rs"]mod places;
 #[path="backup_state.rs"]mod state;
@@ -152,6 +152,9 @@ impl Core{
   // Failure here must abort: never publish an empty replacement after a failed read.
   // Per-device manifests also preserve the originals in Drive.
   let live=incoming.is_some();
+  let live_books=incoming.as_ref().map(|message|entries(&get(message,"books")).into_iter()
+   .map(|(id,_)|id).collect::<BTreeSet<_>>());
+  let should_apply=|id:&str|live_books.as_ref().is_none_or(|books|books.contains(id));
   let snapshots=if let Some(incoming)=incoming{
    let merged=live::library_merge_checkpoint(baseline.clone(),incoming);
    Array::of1(&live::checkpoint_snapshot(&merged,&self.device))
@@ -198,6 +201,7 @@ impl Core{
     }
    }
    let id=get(&book,"driveFileId");let id_key=string(&id);
+   if !should_apply(&id_key){continue;}
    let old=or(get(&get(&baseline,"books"),&id_key),blank());
    let local=blank();
    // Cover bytes are separate binary files, never Blob -> JSON ({}), nor device-specific blob: URLs.
@@ -237,17 +241,19 @@ impl Core{
    }
    merge_fields(&slot(&merged_books,&id_key),&local);
   }
-  let removals=Array::from(&settle(call(&self.library,"listRemoved",&[])).await?);self.guard(generation)?;
-  for removal in removals.iter().filter(|_|!live){
-   let drive_id=get(&removal,"driveFileId");
-   if drive_id.is_truthy()&&get(&removal,"cloudAccountId")==account_id{
-    let before=get(&get(&get(&baseline,"books"),&string(&drive_id)),"visible");
-    let register=self.stamp(&before,&JsValue::FALSE,&get(&removal,"removedAt"))?;
-    merge_fields(&slot(&merged_books,&string(&drive_id)),&object(&[("visible",register)]));
+  if !live{
+   let removals=Array::from(&settle(call(&self.library,"listRemoved",&[])).await?);self.guard(generation)?;
+   for removal in removals.iter(){
+    let drive_id=get(&removal,"driveFileId");
+    if drive_id.is_truthy()&&get(&removal,"cloudAccountId")==account_id{
+     let before=get(&get(&get(&baseline,"books"),&string(&drive_id)),"visible");
+     let register=self.stamp(&before,&JsValue::FALSE,&get(&removal,"removedAt"))?;
+     merge_fields(&slot(&merged_books,&string(&drive_id)),&object(&[("visible",register)]));
+    }
    }
   }
   let touched=self.parse_stored(CHANGES_KEY);
-  records=Array::from(&settle(call(&self.library,"listAll",&[])).await?);self.guard(generation)?;
+  if !live{records=Array::from(&settle(call(&self.library,"listAll",&[])).await?);self.guard(generation)?;}
   for setting in &self.settings{
    if live{continue;}
    let value=call(&self.storage,"getItem",&[&setting.as_str().into()])?;
@@ -269,7 +275,12 @@ impl Core{
   self.hot_merge(&merged_books,&merged_settings);
   let applied_books=blank();let applied_settings=blank();
   let mut committed_places=Vec::new();
+  let mut changed_books=false;
   for (id,fields) in entries(&merged_books){
+   // A multipart transfer applies only the books carried by this message.
+   // Keep the full checkpoint for merging and replay. A later message or
+   // durable sync can still apply the other books, including a failed part.
+   if !should_apply(&id){continue;}
    self.guard(generation)?;
    let mut book=by_drive.get(&id.clone().into());
    let mut journal_applied=false;
@@ -303,7 +314,7 @@ impl Core{
    }
    if get(&get(&fields,"visible"),"value")==JsValue::FALSE{
     let options=object(&[("removedAt",get(&get(&fields,"visible"),"at"))]);
-    if book.is_truthy(){settle(self.cloud("removeFromShelf",&[&book,&options])).await?;}
+    if book.is_truthy(){settle(self.cloud("removeFromShelf",&[&book,&options])).await?;changed_books=true;}
     else{
      // Checked again in the removal's own transaction: the user may open the book from Drive (restoring it)
      // between the shelf read above and this write. That copy is newer than the removal; keep and publish it.
@@ -341,6 +352,7 @@ impl Core{
     book=settle(call(&self.library,"addOrTouch",&[&entry,&object(&[("restoreRemoved",JsValue::TRUE)])])).await?;
     self.guard(generation)?;
     if book.is_truthy(){
+     changed_books=true;
      let tail=object(&[]);
      let opened=get(&values,"lastOpenedAt");if !nullish(&opened){set(&tail,"lastOpenedAt",&opened);}
      let added=get(&values,"addedAt");if !nullish(&added){set(&tail,"addedAt",&added);}
@@ -358,6 +370,7 @@ impl Core{
      }
      if json(&get(&current,&field))?!=json(&value)?||(field=="shelfVisualId"&&get(&book,&field)!=value){set(&patch,&field,&value);}
     }
+    let visible_record_changed=Object::keys(patch.unchecked_ref::<Object>()).length()>0;
     // Future local edits advance from the clock of the annotation now in
     // IndexedDB, even when the device that authored it has a faster wall clock.
     if place_clock>number_or_zero(&edit_clock){set(&patch,local_places::EDIT_CLOCK,&place_clock.into());}
@@ -374,6 +387,7 @@ impl Core{
       call(&self.host,"onReadingPlaces",&[&get(&saved,"id")])?;
      }
      edit_clock=get(&saved,local_places::EDIT_CLOCK);
+     changed_books|=visible_record_changed;
      book=saved;
     }
    }
@@ -384,6 +398,7 @@ impl Core{
      Ok(JsValue::from_bool(core.guard(generation).is_ok()&&crate::length_metadata::length_count_from_drive(latest,expected.clone())?.is_truthy()))
     }));
     let saved=settle(call(&self.library,"patch",&[&get(&book,"id"),&count,&object(&[("ifCurrent",guard.as_ref().clone())])])).await?;drop(guard);self.guard(generation)?;
+    changed_books|=saved.is_truthy();
     book=if saved.is_truthy(){saved}else{settle(call(&self.library,"get",&[&get(&book,"id")])).await?};self.guard(generation)?;if !book.is_truthy(){continue;}
    }
    let cover=get(&get(&fields,"cover"),"value");
@@ -402,7 +417,7 @@ impl Core{
      Ok::<bool,JsValue>(saved.is_truthy())
     }.await;
     match download{
-     Ok(true)=>{},
+     Ok(true)=>{changed_books=true;},
      Ok(false)=>continue,
      Err(failure)=>{self.guard(generation)?;return Err(error_with_cause(&format!("No se pudo recuperar la portada: {}",message(&failure)),failure));}
     }
@@ -440,7 +455,9 @@ impl Core{
     &object(&[("ifCurrent",guard.as_ref().clone())])])).await?;drop(guard);self.guard(generation)?;
   }
   if changed_settings.length()>0{call(&self.host,"onSettings",&[changed_settings.as_ref()])?;}
-  call(&self.host,"onChange",&[])?;
+  // A replay can still checkpoint clocks or trigger durable backup. Only
+  // record changes require building and comparing another shelf snapshot.
+  if !live||changed_books{call(&self.host,"onChange",&[])?;}
   let mut own=JsValue::UNDEFINED;
   for snapshot in snapshots.iter(){if get(&snapshot,"deviceId")==self.device{own=snapshot;}}
   self.hot_merge(&merged_books,&merged_settings);
