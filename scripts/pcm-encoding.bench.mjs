@@ -36,14 +36,19 @@ try {
     const { NativePcmPlayer } = await import('/neural-voice/native-player.js')
     const encode = btoa.bind(window)
     const reference = pcm => ui.native_encode_pcm(pcm, encode)
-    const candidate = pcm => NativePcmPlayer.prototype._encodeSlice(pcm, encode)
+    const player = Object.create(NativePcmPlayer.prototype)
+    player.env = window
+    const candidate = pcm => player._encodeSlice(pcm)
     const stats = []
     for (const length of [2205, 22050, 88200]) {
       const storage = Float32Array.from({length:length+2}, (_, i) => Math.sin(i / 31))
       const pcm = storage.subarray(1, length+1)
       const expected = reference(pcm)
       const times = {reference:[], candidate:[]}
-      for (let i=-6; i<60; i++) {
+      // In a 60-sample run nearest-rank P99 is the single slowest observation.
+      // Keep that maximum visible alongside percentiles of a longer run.
+      const trials = length === 2205 ? 1200 : 400
+      for (let i=-20; i<trials; i++) {
         const pair = [['reference',reference],['candidate',candidate]]
         if (i%2) pair.reverse()
         for (const [name, run] of pair) {
@@ -56,7 +61,9 @@ try {
       }
       for (const [name, ms] of Object.entries(times)) {
         ms.sort((a,b)=>a-b)
-        stats.push({length,name,n:ms.length,p50:ms[29],p95:ms[56],p99:ms[59]})
+        const percentile = p => ms[Math.ceil(p * ms.length / 100) - 1]
+        stats.push({length,name,n:ms.length,p50:percentile(50),p95:percentile(95),p99:percentile(99),
+          max:ms.at(-1),overBudget:ms.filter(value=>value > 1000/120).length})
       }
     }
     return {direct:typeof Uint8Array.prototype.toBase64==='function',stats}

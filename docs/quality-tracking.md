@@ -415,3 +415,10 @@ La candidata versionada reconstruyó los módulos WASM de interfaz, estantería 
 El comprobador de codificación PCM actualizado pasó 60 repeticiones por longitud con vistas desplazadas y salida idéntica en Chromium. Para 88 200 muestras, la mediana de la conversión aislada pasó de 7 a 0,1 ms y el P99 de 27,4 a 0,6 ms. Para 2 205 muestras, el P99 pasó de 0,3 a 1,7 ms. La salida acústica de Android requiere su propia medición.
 
 La compilación final pasó seis recorridos de Chromium. Dos comprobaron la colaboración y la reconexión entre lectores, dos la reapertura sin red de PDF y EPUB, y dos la inercia táctil y el uso del framebuffer a densidad nativa durante el giro. Los cuatro recorridos de MOBI, AZW3, FB2 y CBZ se ejecutaron sobre esa misma compilación.
+
+
+## 1.9.27 · Preparación del audio en WebView
+
+Una llamada de WASM a JavaScript enlazaba btoa para cada fragmento incluso en dispositivos que no lo usaban. En una prueba aislada de 1.000 envíos con cada ruta se observan cero accesos en la moderna y uno en la de compatibilidad. Verificar los bytes y la llamada diferida en el reproductor con WASM.
+
+[Pruebas previas de 1.9.25](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49159733371/job/151225556667). El P95 de conversión de 88.200 muestras pasó de 3,7 a 0,2 ms. Con 2.205 muestras el P99 pasó de 0,2 a 1 ms. Con 60 repeticiones ese percentil es el máximo. Repetir con 1.200 pares para las cortas y 400 por cada longitud restante, 20 pares de calentamiento, orden alterno y máximo separado. No extrapolar al dispositivo ni a la batería. El primer avance por inercia se registró a 72,7 ms y a 68,6 ms en el grupo completo. La [web 1.9.25](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49159733371/job/151228051368) abrió y cerró PDF y EPUB. En la suite amplia el caso de importación nativa en frío falló dos veces en el primer commit de 1.9.25. Sigue pendiente.

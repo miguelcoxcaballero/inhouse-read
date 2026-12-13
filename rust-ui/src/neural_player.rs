@@ -284,7 +284,6 @@ pub fn native_schedule(p:JsValue,id:JsValue,pcm:JsValue,sample_rate:JsValue,opti
  // unmarked slice is needed only if no marker lands on the first sample.
  valid.dedup_by(|a,b|a.0==b.0);
  if valid.first().map(|item|item.0)!=Some(0.0){valid.insert(0,(0.0,JsValue::UNDEFINED));}
- let encode=method(&p,"_encoder",&[])?;
  for (part,(begin,marker)) in valid.iter().enumerate(){
   let stop=valid.get(part+1).map_or(length as f64,|item|item.0);
   let current=read(&p,"units")?;
@@ -297,7 +296,7 @@ pub fn native_schedule(p:JsValue,id:JsValue,pcm:JsValue,sample_rate:JsValue,opti
   let ends=read(&p,"wireEnds")?;method(&ends,"set",&[&id,&n(sequence)])?;
   while num(&read(&ends,"size")?)>64.0{let first=read(&method(&method(&ends,"keys",&[])?,"next",&[])?,"value")?;method(&ends,"delete",&[&first])?;}
   let slice=method(&pcm,"subarray",&[&n(*begin),&n(stop)])?;
-  let encoded=method(&p,"_encodeSlice",&[&slice,&encode])?;
+  let encoded=method(&p,"_encodeSlice",&[&slice])?;
   // Contiguous slices of ONE waveform. No new synthesis, padding or fade: AudioTrack's rendered start receipt is the boundary, also screen-off.
   method(&read(&state,"bridge")?,"enqueue",&[&read(&state,"session")?,&read(&p,"epoch")?,&n(sequence),&encoded,&sample_rate,&JsValue::TRUE])?;
  }

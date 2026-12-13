@@ -1,5 +1,13 @@
 # inhouse read
 
+## 1.9.27 — Preparación del audio en WebView
+
+El reproductor de Android prepara el conversor de compatibilidad solo cuando se necesita y lo reutiliza mientras vive el reproductor.
+
+## 1.9.26 — Sincronización incremental y lectura sin conexión
+
+Los cambios directos consultan únicamente los libros afectados. El registro del servicio sin conexión se aplaza durante el arranque de la estantería. Se amplían las pruebas de reapertura sin red a MOBI, AZW3, FB2 y CBZ.
+
 ## 1.9.25 — Envío de audio al reproductor de Android
 
 En dispositivos compatibles, la narración convierte directamente los bytes de cada fragmento al formato que recibe Android. Los WebView antiguos mantienen la conversión anterior. Se conserva la validación de la frase completa antes de reproducir el primer fragmento.
