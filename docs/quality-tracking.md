@@ -574,3 +574,14 @@ El perfil Android simulado de tres pruebas de aplicación carecía de idioma. La
 [Publicación verificada](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49177084235) y [Pages](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49178658773) correctos. Dos recorridos adicionales sobre la URL pública con perfiles limpios abrieron un PDF a 390 × 844 en claro y un EPUB a 1280 × 900 en oscuro y volvieron a la biblioteca sin errores. La primera captura de inicio de escritorio difería de 1.9.26 en 614.040 píxeles. En el vídeo se veía el marcador de carga antes de aparecer la madera. El lienzo ya tenía dimensiones mientras se preparaban los programas WebGL.
 
 La comprobación espera un contador de dibujos positivo y dos callbacks de animación antes de la captura de inicio. El vídeo sigue desde la navegación. Se comprobó el script con el proxy del entorno en Chromium. Con ImageMagick `compare -metric AE` contra las capturas públicas 1.9.26 las seis diferencias fueron cero (inicio, lectura y vuelta para ambos perfiles). Con renderizado por software y otras pruebas concurrentes, la primera entrega al DOM tardó 4.881 y 4.964 ms y las tareas más largas alcanzaron 8.162 y 8.831 ms. Quedan pendientes el arranque rápido y la medición de pantalla física. Las aperturas después de esta nueva espera deben compararse con ejecuciones que usen el mismo protocolo.
+
+### Memoria de 30 reaperturas sin red
+
+Un perfil limpio por versión, Chromium Linux con gráficos por software, móvil 390 × 844 a DPR 3, CPU ×1. Reproducir con `IHR_MEMORY_CYCLES=30 node scripts/perf/measure-reader-lifetime.mjs URL VERSION pdf` contra el build de cada versión. En ambas series el lector abrió la página 2 del PDF pequeño `reading-journey.pdf` (1.960 bytes) en todos los ciclos. Hubo cero errores y coincidió el SHA-256 del archivo almacenado con el de la entrada.
+
+|Versión|PSS total inicial, ciclo 5, ciclo 30 (KiB)|Heap JS usado, ciclos 5 → 30 (bytes)|Nodos 5 → 30|Listeners 5 → 30|
+|---|---|---|---|---|
+|1.9.26|761096 / 889845 / 931619|14020968 → 14788384|1894 → 1894|285 → 285|
+|1.9.34|788622 / 881026 / 946772|14027388 → 14766700|1894 → 1894|287 → 281|
+
+PSS suma cinco procesos, incluido el proceso GPU. El valor final subió un 1,63 % entre versiones. Dentro de 1.9.34 creció un 7,46 % entre los ciclos 5 y 30 y osciló entre 881026 y 946772 KiB. Parte de la serie coincidió con la verificación pública en otro navegador. Una pareja no permite atribuir el cambio a una modificación concreta. Falta repetir con documentos grandes, perfiles aislados y Android físico. Memoria y estabilidad siguen NV.
