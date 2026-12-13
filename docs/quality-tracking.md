@@ -273,6 +273,10 @@ La serie mide la conversión de identidades y coordenadas. Falta cronometrar el 
 
 La compilación 1.9.18 pasó 129 unitarias, incluidos los 70 escenarios diferenciales de sincronización. Pasaron el paneo a DPR 3 y el giro en pantalla táctil con trackpad. El recorrido de colocación entre dos navegadores agotó el plazo al montar la segunda estantería durante la ejecución paralela. En solitario, con las mismas aserciones, pasó en 1,6 min. Verificó la colocación final mientras Drive y el canal de estado fiable estaban retenidos, el cambio de tamaño, la recarga y el rechazo de un cuadro antiguo.
 
+Pages sirvió `main-B54jL_Lk.js` y `shelf-launch-cache-CKD_N2Lt.js` con versión 1.9.18. El verificador oficial comprobó PDF móvil y EPUB de escritorio. El primer intento independiente agotó el plazo antes de terminar el despliegue. [Verificación pública](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49146173437/job/151184213536).
+
+La captura de la estantería isométrica de 12 libros a DPR 3 coincidió píxel a píxel entre el artefacto publicado de 1.9.17 y el build de 1.9.18. Ambos PNG miden 1170 × 2532 y tienen SHA-256 `17f9664e244f856269dd3f18629280cb223b34cca73c949701aa96d044af1ea7`. Se comprobaron los 12 lomos antes de capturar e inspeccionar las imágenes. El ensayo usa Chromium SwiftShader y representa una vista en reposo.
+
 El APK publicado 1.1.27 abrió la estantería interactiva en el emulador Android 15. El comprobador se detuvo porque buscaba el inicio de sesión directamente en la estantería, mientras el control de producción está dentro de «Cuenta y ajustes». El comprobador ahora abre ese menú cuando corresponde. Pasaron 62 pruebas Python, que incluyen los dos recorridos de acceso. Queda por repetir el ensayo del APK y completar su comprobación de lectura. [Ejecución del emulador](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49143412859).
 
 
