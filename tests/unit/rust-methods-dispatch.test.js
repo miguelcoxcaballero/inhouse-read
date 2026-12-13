@@ -18,7 +18,7 @@ import {FoliateReader} from '../../src/js/readers/foliate-reader.js'
 import {FoliateSpeechCursor} from '../../src/js/readers/foliate-speech-cursor.js'
 ui.initSync({module:readFileSync('src/wasm/ui/inhouse_read_ui_bg.wasm')})
 afterEach(()=>{fixture.ui=null})
-const classes=[[ReadingVoice,'voice_method',41],[NeuralVoicePicker,'picker_method',20],[ReaderController,'controller_method',27],[PdfReader,'pdf_method',18],[ReaderExperience,'experience_method',38],
+const classes=[[ReadingVoice,'voice_method',41],[NeuralVoicePicker,'picker_method',20],[ReaderController,'controller_method',27],[PdfReader,'pdf_method',18],[ReaderExperience,'experience_method',39],
  [FoliateReader,'foliate_method',4],[FoliateSpeechCursor,'foliate_method',3]]
 it('dispatches only members its Rust dispatcher knows',async()=>{
  // Timers a member might start on the fixture host never run.
@@ -38,6 +38,7 @@ it('dispatches only members its Rust dispatcher knows',async()=>{
    const host={s:{}}
    try{const value=descriptor.get?descriptor.get.call(host):descriptor.value.call(host);if(value&&typeof value.then==='function')await value.catch(()=>{})}catch{}
   }
+  if(Class===ReaderExperience)expect(seen.has('refreshPlaces')).toBe(true)
   expect(seen.size,Class.name).toBe(count)
   for(const [name,message] of seen)expect(message??'',`${Class.name}.${name}`).not.toMatch(/has no (method|member)/)
   expect(()=>ui[dispatch]({host:{}},'missing',[],{part:'x'},ui)).toThrow(/has no (method|member) missing/)

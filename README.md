@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.23 — Marcas de página en la narración de Android
+
+El reproductor prepara cada corte de audio directamente desde las marcas ordenadas. Cuando dos marcas coinciden, conserva la primera. Se mantienen los mismos datos de audio y el orden de lectura.
+
 ## 1.9.22 — Reanudación de voz tras cambiar la cola
 
 Cuando la última frase conservada ya ha terminado, el texto nuevo puede empezar sin esperar a que transcurra la duración del audio cancelado. El reproductor de Android también descuenta ese audio al calcular cuánto queda preparado.

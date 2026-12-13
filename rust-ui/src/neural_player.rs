@@ -280,22 +280,23 @@ pub fn native_schedule(p:JsValue,id:JsValue,pcm:JsValue,sample_rate:JsValue,opti
   }
  }
  valid.sort_by(|a,b|a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
- let mut cuts:Vec<f64>=vec![0.0];
- for (sample,_) in &valid{if !cuts.contains(sample){cuts.push(*sample);}}
- if !cuts.contains(&(length as f64)){cuts.push(length as f64);}
+ // Stable sort and dedup retain the first offset at each sample. A leading
+ // unmarked slice is needed only if no marker lands on the first sample.
+ valid.dedup_by(|a,b|a.0==b.0);
+ if valid.first().map(|item|item.0)!=Some(0.0){valid.insert(0,(0.0,JsValue::UNDEFINED));}
  let encode=method(&p,"_encoder",&[])?;
- for part in 1..cuts.len(){
+ for (part,(begin,marker)) in valid.iter().enumerate(){
+  let stop=valid.get(part+1).map_or(length as f64,|item|item.0);
   let current=read(&p,"units")?;
   if !t(&method(&current,"has",&[&id])?)||read(&p,"session")?!=read(&state,"session")?{break;}
   let sequence=jmax(num(&read(&p,"wireSequence")?)+1.0,num(&id));set(&p,"wireSequence",&n(sequence))?;
-  let marker=valid.iter().find(|(sample,_)|*sample==cuts[part-1]).map(|(_,mark)|mark.clone());
-  let wire=Object::new();set(&wire,"id",&id)?;set(&wire,"mark",&match marker{Some(mark)=>read(&mark,"offset")?,None=>JsValue::UNDEFINED})?;
-  set(&wire,"final",&truth(t(&last)&&part==cuts.len()-1))?;
+  let wire=Object::new();set(&wire,"id",&id)?;set(&wire,"mark",&if marker.is_undefined(){JsValue::UNDEFINED}else{read(marker,"offset")?})?;
+  set(&wire,"final",&truth(t(&last)&&part+1==valid.len()))?;
   method(&read(&p,"wires")?,"set",&[&n(sequence),&wire])?;
   set(&unit,"lastWire",&n(sequence))?;
   let ends=read(&p,"wireEnds")?;method(&ends,"set",&[&id,&n(sequence)])?;
   while num(&read(&ends,"size")?)>64.0{let first=read(&method(&method(&ends,"keys",&[])?,"next",&[])?,"value")?;method(&ends,"delete",&[&first])?;}
-  let slice=method(&pcm,"subarray",&[&n(cuts[part-1]),&n(cuts[part])])?;
+  let slice=method(&pcm,"subarray",&[&n(*begin),&n(stop)])?;
   let encoded=native_encode_pcm(slice.unchecked_into(),encode.clone())?;
   // Contiguous slices of ONE waveform. No new synthesis, padding or fade: AudioTrack's rendered start receipt is the boundary, also screen-off.
   method(&read(&state,"bridge")?,"enqueue",&[&read(&state,"session")?,&read(&p,"epoch")?,&n(sequence),&encoded,&sample_rate,&JsValue::TRUE])?;

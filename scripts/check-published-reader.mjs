@@ -14,7 +14,8 @@ await mkdir(evidence, { recursive: true })
 // Once the expected version is served, never retry a failed interaction.
 async function waitForVersion(request) {
   const started = Date.now()
-  const deadline = started + 420000
+  const deadline = started + 900000
+  let checkedMain = null
   let delayed = false
   do {
     const response = await request.get(site + '?verify=' + Date.now(), { timeout: 20000 })
@@ -22,15 +23,21 @@ async function waitForVersion(request) {
     const html = await response.text()
     const main = html.match(/src="(\/inhouse-read\/assets\/main-[\w-]+\.js)"/)?.[1]
     if (!main) throw new Error('Missing production entry module')
-    const entry = await request.get(new URL(main, site).href)
-    if (!entry.ok()) throw new Error('Missing ' + main)
-    const cache = (await entry.text()).match(/assets\/shelf-launch-cache-[\w-]+\.js/)?.[0]
-    if (!cache) throw new Error('Missing launch module')
-    const launch = await request.get(site + cache)
-    if (!launch.ok()) throw new Error('Missing ' + cache)
-    if ((await launch.text()).includes(JSON.stringify(version))) {
-      console.log(JSON.stringify({version, main, cache, propagationMs:Date.now()-started}))
-      return
+    // A changed launch module changes its importing bundle's hash. During
+    // propagation only fetch the HTML again until its entry changes.
+    if (main !== checkedMain) {
+      const entry = await request.get(new URL(main, site).href)
+      if (!entry.ok()) throw new Error('Missing ' + main)
+      const cache = (await entry.text()).match(/assets\/shelf-launch-cache-[\w-]+\.js/)?.[0]
+      if (!cache) throw new Error('Missing launch module')
+      const launch = await request.get(site + cache)
+      if (!launch.ok()) throw new Error('Missing ' + cache)
+      if ((await launch.text()).includes(JSON.stringify(version))) {
+        console.log(JSON.stringify({version, main, cache, propagationMs:Date.now()-started}))
+        return
+      }
+      checkedMain = main
+      console.log(JSON.stringify({waitingFor:version, main, cache}))
     }
     // Report the same 180 s objective even if the CDN catches up later.
     if (!delayed && Date.now()-started >= 180000) {

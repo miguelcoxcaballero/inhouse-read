@@ -40,6 +40,26 @@ describe('natural Android Float32 PCM sink', () => {
     event('start',packets[1][2]);expect(mark).toHaveBeenCalledExactlyOnceWith(1,17)
     event('done',packets[1][2]);expect(t.end).toHaveBeenCalledExactlyOnceWith(1)
   })
+  it('keeps the first page offset at each sample and preserves the exact waveform', () => {
+    const t = setup(), seen = []
+    t.player.onMark = (id, offset) => seen.push([id, offset])
+    const input = Float32Array.from({length: 8000}, (_, i) => i / 8000)
+    t.player.schedule(1, input, 8000, {last:true, marks:[
+      {sample:7999, offset:90}, {sample:4000, offset:45}, {sample:0, offset:0},
+      {sample:4000, offset:46}, {sample:-1, offset:2}, {sample:8000, offset:91},
+      {sample:0, offset:1}, {sample:22.5, offset:4}
+    ]})
+    const packets = t.bridge.enqueue.mock.calls
+    const bytes = packets.map(args => Buffer.from(args[3], 'base64'))
+    expect(bytes.map(part => part.length)).toEqual([16000, 15996, 4])
+    expect(Buffer.concat(bytes)).toEqual(Buffer.from(input.buffer))
+    for (const packet of packets) {
+      event('start', packet[2])
+      event('done', packet[2])
+    }
+    expect(seen).toEqual([[1,0], [1,45], [1,90]])
+    expect(t.end).toHaveBeenCalledExactlyOnceWith(1)
+  })
   it('transports the exact Float32 samples as little endian without downsampling or quantisation', () => {
     const input = new Float32Array([0, -.2, .125, 1, -.9999])
     const bytes = Buffer.from(encodePcm(input),'base64')
