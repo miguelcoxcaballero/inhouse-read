@@ -149,6 +149,27 @@ class AndroidCaptureTests(unittest.TestCase):
             self.assertIn(unittest.mock.call("adb", "logcat", "-d"), command.call_args_list)
 
 
+class AndroidSignInMenuTests(unittest.TestCase):
+    def test_opens_account_menu_before_tapping_current_sign_in(self):
+        shelf = ElementTree.fromstring('<hierarchy><node content-desc="Cuenta y ajustes" bounds="[70,0][100,40]"/></hierarchy>')
+        pending = ElementTree.fromstring('<hierarchy/>')
+        menu = ElementTree.fromstring('<hierarchy><node content-desc="Conectar cuenta de Google" bounds="[20,80][100,120]"/></hierarchy>')
+        auth = ElementTree.fromstring('<hierarchy><node text="accounts.google.com"/><node text="Email or phone"/></hierarchy>')
+        with patch.object(verifier, "capture", side_effect=[pending, menu, auth]), patch.object(verifier, "run") as command, patch.object(verifier.time, "sleep"), patch.object(verifier.Path, "write_text"):
+            verifier.verify_google_login(shelf)
+        self.assertEqual([call.args for call in command.call_args_list], [
+            ("adb", "shell", "input", "tap", "85", "20"),
+            ("adb", "shell", "input", "tap", "60", "100"),
+        ])
+
+    def test_taps_legacy_sign_in_without_opening_a_menu(self):
+        shelf = ElementTree.fromstring('<hierarchy><node text="Iniciar sesión" bounds="[20,80][100,120]"/></hierarchy>')
+        auth = ElementTree.fromstring('<hierarchy><node text="accounts.google.com"/><node text="Choose an account"/></hierarchy>')
+        with patch.object(verifier, "capture", return_value=auth), patch.object(verifier, "run") as command, patch.object(verifier.time, "sleep"), patch.object(verifier.Path, "write_text"):
+            verifier.verify_google_login(shelf)
+        command.assert_called_once_with("adb", "shell", "input", "tap", "60", "100")
+
+
 class AndroidReadingDisplayVerifierTests(unittest.TestCase):
     def chrome_first_run(self, package="com.android.chrome"):
         return ElementTree.fromstring(f'<hierarchy><node package="{package}" text="Welcome to Chrome"><node text="Use without an account" enabled="true"/></node></hierarchy>')

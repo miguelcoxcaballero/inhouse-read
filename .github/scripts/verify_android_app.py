@@ -111,19 +111,34 @@ def google_signin_visible(root):
     return has_input and bool(re.search(r"Forgot email|Has olvidado.*correo", text, re.I))
 
 
-def verify_google_login(root):
+def tap_account_control(root, pattern):
     for node in root.iter("node"):
         label = node.attrib.get("content-desc", "") + " " + node.attrib.get("text", "")
-        if not re.search(r"Conectar cuenta de Google|Iniciar sesi.n", label):
+        if not re.search(pattern, label, re.I) or node.attrib.get("enabled") == "false":
             continue
         bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
         if not bounds:
             continue
         left, top, right, bottom = map(int, bounds.groups())
+        if right <= left or bottom <= top:
+            continue
         run("adb", "shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
-        break
-    else:
-        raise AssertionError("No Google sign-in button in the installed app")
+        return True
+    return False
+
+
+def verify_google_login(root):
+    sign_in = r"Conectar cuenta de Google|Iniciar sesi.n"
+    if not tap_account_control(root, sign_in):
+        if not tap_account_control(root, r"Cuenta y ajustes|Account and settings"):
+            raise AssertionError("Neither Google sign-in nor the account menu is visible")
+        for _ in range(6):
+            menu = capture(Path("android-google-login.png"), Path("android-google-login.xml"))
+            if tap_account_control(menu, sign_in):
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("No Google sign-in button in the account menu")
 
     for attempt in range(12):
         time.sleep(5)

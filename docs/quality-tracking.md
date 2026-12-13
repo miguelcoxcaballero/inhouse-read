@@ -270,3 +270,5 @@ Cinco parejas con el orden alternado, usando el WASM de producción en Node 24. 
 |1000|1587,685 → 8,742|1453,493 → 6,207|1613,004 → 30,326 / 1573,108 → 22,731|
 
 La serie mide la conversión de identidades y coordenadas. Falta cronometrar el ciclo completo de persistencia, transferencia e instalación del estado en hardware físico. Las colas de mil libros aún superan el presupuesto de 8,33 ms en este ensayo.
+
+El APK publicado 1.1.27 abrió la estantería interactiva en el emulador Android 15. El comprobador se detuvo porque buscaba el inicio de sesión directamente en la estantería, mientras el control de producción está dentro de «Cuenta y ajustes». El comprobador ahora abre ese menú cuando corresponde. Pasaron 62 pruebas Python, que incluyen los dos recorridos de acceso. Queda por repetir el ensayo del APK y completar su comprobación de lectura. [Ejecución del emulador](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49143412859).
