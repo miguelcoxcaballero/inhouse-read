@@ -8,7 +8,7 @@ import { LibraryBackup } from '../../src/js/library-backup.js'
 vi.mock('../../src/js/drive-client.js', () => ({
   getDriveProfile:vi.fn(), listAllDriveBooks:vi.fn(), uploadDriveFile:vi.fn(), downloadDriveFile:vi.fn(),
   reserveDriveFileId:vi.fn(), readUploadedDriveFile:vi.fn(),
-  readDriveProgress:vi.fn(), writeDriveProgress:vi.fn(), readDriveLibrarySnapshots:vi.fn(), readDriveLibraryRevision:vi.fn(),
+  openDriveProgressRead: vi.fn(), readDriveProgress:vi.fn(), writeDriveProgress:vi.fn(), readDriveLibrarySnapshots:vi.fn(), readDriveLibraryRevision:vi.fn(),
   writeDriveLibrarySnapshot:vi.fn(), uploadDriveCover:vi.fn()
 }))
 import * as drive from '../../src/js/drive-client.js'

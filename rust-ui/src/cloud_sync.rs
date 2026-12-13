@@ -239,7 +239,7 @@ impl Core{
   let core=self.clone();let id=book_id.clone();
   let seq=self.timers.start(1800.0,move||{
    core.progress_timers.delete(&id);
-   let promise=core.clone().sync_book_progress(id.clone());
+   let promise=core.clone().sync_book_progress(id.clone(),JsValue::UNDEFINED);
    let report=core.clone();
    let handler=Closure::once_into_js(move|failure:JsValue|{
     if let Err(error)=report.status(&format!("Progreso pendiente: {}",message(&failure)),false){wasm_bindgen::throw_val(error);}
@@ -253,7 +253,7 @@ impl Core{
   if let Some(seq)=seq.as_f64(){self.timers.clear(seq as u32);}
  }
 
- fn sync_book_progress(self:Rc<Self>,book_or_id:JsValue)->Promise{
+ fn sync_book_progress(self:Rc<Self>,book_or_id:JsValue,scope:JsValue)->Promise{
   start(async move{
    let id=if book_or_id.is_string(){book_or_id}else{get(&book_or_id,"id")};
    if !id.is_truthy(){return Ok(JsValue::UNDEFINED);}
@@ -263,7 +263,7 @@ impl Core{
    let task=start(async move{
     // `(previous || Promise.resolve()).catch(() => {}).then(...)`: a failure of the previous run never blocks this one.
     let _=if previous.is_truthy(){settle(Ok(previous)).await}else{tick().await.map(|_|JsValue::UNDEFINED)};
-    core.sync_once(key,generation,book_generation).await
+    core.sync_once(key,generation,book_generation,scope).await
    });
    self.progress_syncs.set(&id,&task);
    let result=settle(Ok(task.clone().into())).await;
@@ -272,7 +272,7 @@ impl Core{
   })
  }
 
- async fn sync_once(self:Rc<Self>,id:JsValue,generation:f64,book_generation:f64)->Result<JsValue,JsValue>{
+ async fn sync_once(self:Rc<Self>,id:JsValue,generation:f64,book_generation:f64,scope:JsValue)->Result<JsValue,JsValue>{
   let current=||self.is_current(&id,book_generation,generation);
   if !current(){return Ok(JsValue::UNDEFINED);}
   let mut record=settle(call(&self.library,"get",&[&id])).await?;
@@ -282,7 +282,8 @@ impl Core{
   let linked=get(&record,"cloudAccountId");
   if linked.is_truthy()&&linked!=account_id{return Ok(JsValue::UNDEFINED);}
   let drive_file_id=get(&record,"driveFileId");
-  let remote=settle(call(&self.host,"readDriveProgress",&[&drive_file_id])).await?;
+  let remote=if scope.is_undefined(){settle(call(&self.host,"readDriveProgress",&[&drive_file_id])).await?}
+   else{settle(call(&self.host,"readDriveProgress",&[&drive_file_id,&scope])).await?};
   if !current(){return Ok(JsValue::UNDEFINED);}
   // A close, bookmark or page turn may have saved while the network waited. Compare the remote
   // timestamp with that committed local state, not the record captured before the request.
@@ -479,9 +480,14 @@ impl Core{
     Err(failure)=>{errors.push(&format!("{}: {}",string(&or(get(&record,"title"),get(&record,"name"))),message(&failure)).into());}
    };
   }
+  // The folder id is common to this scan, but each book still fetches its own
+  // current state. Explicit reads and queued local writes use fresh lookup.
+  let scope=if linked_books.length()>1&&get(&self.host,"openDriveProgressRead").is_function(){
+   settle(call(&self.host,"openDriveProgressRead",&[])).await.unwrap_or(JsValue::UNDEFINED)
+  }else{JsValue::UNDEFINED};
   for record in linked_books.iter(){
    if generation!=self.generation.get(){return Ok(JsValue::UNDEFINED);}
-   if let Err(failure)=settle(Ok(self.clone().sync_book_progress(get(&record,"id")).into())).await{
+   if let Err(failure)=settle(Ok(self.clone().sync_book_progress(get(&record,"id"),scope.clone()).into())).await{
     errors.push(&format!("{}: {}",string(&or(get(&record,"title"),get(&record,"name"))),message(&failure)).into());
    }
   }
@@ -538,10 +544,10 @@ impl RustCloudSync{
  #[wasm_bindgen(js_name=flushProgress)]
  pub fn flush_progress(&self,book_id:JsValue)->Promise{
   self.core.clear_progress_timer(&book_id);self.core.progress_timers.delete(&book_id);
-  self.core.clone().sync_book_progress(book_id)
+  self.core.clone().sync_book_progress(book_id,JsValue::UNDEFINED)
  }
  #[wasm_bindgen(js_name=syncBookProgress)]
- pub fn sync_book_progress(&self,book_or_id:JsValue)->Promise{self.core.clone().sync_book_progress(book_or_id)}
+ pub fn sync_book_progress(&self,book_or_id:JsValue)->Promise{self.core.clone().sync_book_progress(book_or_id,JsValue::UNDEFINED)}
  pub fn sync(&self)->Promise{
   if let Some(task)=self.core.sync_task.borrow().as_ref(){return task.clone();}
   let core=self.core.clone();

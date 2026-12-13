@@ -1,7 +1,7 @@
 import { spineCustomization } from './book-colors.js'
 import {
   getDriveProfile, listAllDriveBooks, reserveDriveFileId, readUploadedDriveFile, uploadDriveFile, downloadDriveFile,
-  readDriveProgress, writeDriveProgress
+  openDriveProgressRead, readDriveProgress, writeDriveProgress
 } from './drive-client.js'
 import { normalizeBookTitle } from './book-title.js'
 import { cleanPlaces, cleanQuotes } from './readers/reading-state.js'
@@ -37,6 +37,7 @@ export class CloudSync {
       reserveDriveFileId: (...args) => reserveDriveFileId(...args),
       readUploadedDriveFile: (...args) => readUploadedDriveFile(...args),
       downloadDriveFile: (...args) => downloadDriveFile(...args),
+      openDriveProgressRead: (...args) => openDriveProgressRead(...args),
       readDriveProgress: (...args) => readDriveProgress(...args),
       writeDriveProgress: (...args) => writeDriveProgress(...args),
       spineCustomization, normalizeBookTitle, cleanPlaces, cleanQuotes, driveBookLength, wordCountFromDrive,

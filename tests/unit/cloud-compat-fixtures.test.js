@@ -12,7 +12,7 @@ import './helpers/rust-ui-ready.js'
 // library read: two more fake-clock reads (fake-indexeddb event timestamps), so the same three move by two.
 vi.mock('../../src/js/drive-client.js', () => ({
   getDriveProfile: vi.fn(), listAllDriveBooks: vi.fn(), uploadDriveFile: vi.fn(), downloadDriveFile: vi.fn(),
-  readDriveProgress: vi.fn(), writeDriveProgress: vi.fn(), readDriveLibrarySnapshots: vi.fn(),
+  openDriveProgressRead: vi.fn(), readDriveProgress: vi.fn(), writeDriveProgress: vi.fn(), readDriveLibrarySnapshots: vi.fn(),
   writeDriveLibrarySnapshot: vi.fn(), uploadDriveCover: vi.fn()
 }))
 vi.mock('../../src/js/cloud-backup-state.js', () => ({

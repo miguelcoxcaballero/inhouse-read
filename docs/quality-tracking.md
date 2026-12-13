@@ -541,3 +541,24 @@ Las consultas más lentas de los dos perfiles locales fueron de ACTIVE_UNIFORMS.
 Antes de que Web Audio haya llegado a reproducir, la suspensión no se trata como una interrupción de la narración. Con el reloj a cero, los temporizadores volvían a pedir el tiempo restante indefinidamente. En una simulación aislada de 60 s del adaptador con avisos a 30, 530 y 1.030 ms se observaron 2.171 ejecuciones antes y tres después. Los avisos vencidos comparten un listener de statechange. La reanudación vuelve a consultar el reloj y la latencia en WASM. Se comprueba que recortar o detener no recupera voz descartada, incluso al reutilizar un identificador. El test de suspensión ahora emite el evento de reanudación antes de mover el reloj simulado. No se ha medido energía en Android.
 
 La verificación de [1.9.32](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49173894414/job/151274349219) comprobó ambos formatos. El despliegue de 1.9.33 se detuvo al observar un cliente en la cola del libro en lugar de dos. La prueba corregida en 1.9.34 incluye la cola de la cuenta.
+
+## 1.9.36 · Paneo de la sala y progreso de Drive
+
+En una composición nativa, el controlador del gesto pedía el centro del lienzo justo después de cambiar su transformación. La respuesta se calcula ahora con los mismos límites empleados para mostrar la sala. El inicio de un gesto y las consultas públicas siguen midiendo el lienzo actual. La prueba de origen comprueba que al desplazar la sala no se relee el rectángulo y que una consulta nueva detecta un cambio de posición.
+
+Reproducción con dos compilaciones y el mismo WASM de estantería sobre `8cbcb9f`. Usar `PERF_BOOKS=12 PERF_THROTTLE=4 PERF_DPR=3 PERF_FRAMES=120 PERF_ROUNDS=1 PERF_SCENARIOS=pan PERF_TRACE_PAN=1 PERF_OUT=/tmp/pan.json npx playwright test -c scripts/perf/scene-frame.config.mjs` en Chromium con WebGL por software. Las dos parejas se ejecutaron en orden inverso entre sí. El equipo compartido también ejecutaba tareas de compilación durante parte de la primera pareja.
+
+|Orden|Callbacks|P50 ms|P95 ms|P99 ms|≤8,33 ms|Intervalo P99 entre callbacks ms|Dibujos completos|
+|---|---:|---:|---:|---:|---:|---:|---:|
+|Referencia 1|159|4,4|140|242,8|81,8 %|266,7|10|
+|Cambio 1|139|2,2|120|197,7|86,3 %|250,1|10|
+|Cambio 2|146|1,1|39,3|192,3|90,4 %|200|10|
+|Referencia 2|150|1,8|121,2|264,3|83,3 %|283,3|10|
+
+Los 120 eventos generan cantidades diferentes de callbacks. El porcentaje usa los callbacks observados como denominador. Faltan pruebas de presentación física y los cuatro ensayos exceden el presupuesto. Fluidez sigue NV.
+
+La exploración del progreso reutiliza la carpeta encontrada durante esa pasada de la biblioteca y comprueba la generación de la sesión. Cada libro conserva su propia consulta y lectura. Ejecutar `node scripts/perf/measure-drive-progress-requests.mjs ruta-referencia ruta-candidata` con los dos módulos de interfaz compilados. Frente a 1.9.34, para seis libros se pasó de 24 a 14 solicitudes HTTP simuladas y para 160 de 640 a 322. Se verificaron los mismos valores de progreso. Las 135 pruebas de los seis archivos de sincronización pasaron. Energía sigue NV.
+
+### Ensayo descartado · Preparación de parámetros WebGL
+
+En la compilación 1.9.34 se repartió la primera lectura de los parámetros de los programas entre llamadas a la comprobación de disponibilidad. En el ensayo `shelf-startup-profile` el envío inicial pasó de 2.513 a 2.001 ms con CPU ×1 y de 4.557 a 3.947 ms con CPU ×4. Sin embargo, la tarea más larga pasó de 2.408 a 2.556 ms y de 2.694 a 2.903 ms respectivamente. A CPU ×4, el segundo callback pasó de 6.381 a 6.720 ms. Se descartó la modificación. Las pruebas de fluidez y de batería físicas siguen pendientes.

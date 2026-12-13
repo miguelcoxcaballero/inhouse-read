@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.36 — Movimiento de la estantería y sincronización
+
+Al desplazar una vista ampliada de la estantería, el gesto aprovecha las coordenadas del cuadro que ya está en pantalla. Cuando se sincronizan varios libros, Inhouse Read localiza la carpeta de progreso una vez por pasada y consulta por separado el estado de cada libro.
+
 ## 1.9.35 — Pausa de avisos de voz con el reloj de audio detenido
 
 Si el navegador mantiene el audio suspendido, las marcas de página y los avisos de inicio y final esperan a que el reloj vuelva a avanzar. Detener o recortar la cola elimina los avisos descartados.

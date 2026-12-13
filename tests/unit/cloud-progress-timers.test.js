@@ -7,7 +7,7 @@ import './helpers/rust-ui-ready.js'
 // frozen original, with fake timers.
 vi.mock('../../src/js/drive-client.js', () => ({
   getDriveProfile: vi.fn(), listAllDriveBooks: vi.fn(), uploadDriveFile: vi.fn(), downloadDriveFile: vi.fn(),
-  readDriveProgress: vi.fn(), writeDriveProgress: vi.fn()
+  openDriveProgressRead: vi.fn(), readDriveProgress: vi.fn(), writeDriveProgress: vi.fn()
 }))
 import * as drive from '../../src/js/drive-client.js'
 import { LibraryStore } from '../../src/js/library-store.js'

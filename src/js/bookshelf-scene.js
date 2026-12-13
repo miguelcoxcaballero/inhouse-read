@@ -2614,7 +2614,10 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
 
   const inspectionOut = new Float64Array(7);
   function getInspectionView() {
-    const rect=canvas.getBoundingClientRect();
+    return inspectionViewAt(canvas.getBoundingClientRect());
+  }
+
+  function inspectionViewAt(rect) {
     sceneView.inspectionView(rect.left,rect.top,inspectionOut);
     return {zoom:inspectionOut[0],panX:inspectionOut[1],panY:inspectionOut[2],width:inspectionOut[3],height:inspectionOut[4],
       centerX:inspectionOut[5],centerY:inspectionOut[6]};
@@ -2710,6 +2713,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       }
       if (sceneView.moving && paintInspectionSnapshot()) {
         stopFrame();
+        // Keep the gesture anchored to the same bounds as positionNativeRoom.
+        // Reading the DOM after changing the transform forces synchronous layout.
+        if (nativeRoomDisplay?.inspection && frameLayout.canvas) {
+          return inspectionViewAt(frameLayout.canvas);
+        }
         return getInspectionView();
       }
       shelfSnapshotDirty = true;

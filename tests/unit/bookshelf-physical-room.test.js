@@ -126,6 +126,30 @@ describe('fractional room presentation and lazy original 2D exports',()=>{
     expect(shelf.canvas.style.opacity).toBe('');expect(driver.renderer.domElement.isConnected).toBe(false);
     expect(contexts.get(shelf.canvas).copies.at(-1).args).toEqual([0,0,590,1175]);
   });
+  it('returns the displayed anchor without measuring the canvas after a native pan', () => {
+    shelf.dispose();
+    vi.stubGlobal('devicePixelRatio', 3);
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    const renderer = driver.renderer;
+    renderer.isWebGLRenderer = true;
+    try {
+      stage.getBoundingClientRect = () => rect(0, 60, 390, 833);
+      scroller.getBoundingClientRect = () => rect(0, 60, 390, 783);
+      shelf = createBookshelfScene({stage, scroller, width:390, height:833, rows:[{top:20,bottom:220}], entries:[]});
+      shelf.canvas.getBoundingClientRect = () => rect(0, 60, 390, 783);
+      fitted();
+      const before = shelf.setInspectionView({zoom:2,panX:0,panY:0},{renderNow:true});
+      const measure = vi.spyOn(shelf.canvas, 'getBoundingClientRect');
+      const after = shelf.setInspectionView({zoom:2,panX:12,panY:0},{moving:true,renderNow:true});
+      expect(after).toEqual({...before,panX:12});
+      expect(measure).not.toHaveBeenCalled();
+      measure.mockReturnValue(rect(5, 65, 390, 783));
+      expect(shelf.getInspectionView().centerX).toBe(before.centerX + 5);
+    } finally {
+      delete renderer.isWebGLRenderer;
+    }
+  });
   it('keeps the original CSS inspection gesture and materializes each retained tile only when needed',()=>{
     fitted();const fine=stage.querySelector('.ihr-bookshelf-inspection-snapshot'),overview=stage.querySelector('.ihr-bookshelf-inspection-overview');
     const renders=shelf.canvas.dataset.snapshotRenderCount;

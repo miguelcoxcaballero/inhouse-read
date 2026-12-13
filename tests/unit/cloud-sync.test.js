@@ -7,7 +7,7 @@ vi.mock('../../src/js/drive-client.js', () => ({
   getDriveProfile: vi.fn(), listAllDriveBooks: vi.fn(),
   reserveDriveFileId: vi.fn(), readUploadedDriveFile: vi.fn(),
   uploadDriveFile: vi.fn(), downloadDriveFile: vi.fn(),
-  readDriveProgress: vi.fn(), writeDriveProgress: vi.fn()
+  openDriveProgressRead: vi.fn(), readDriveProgress: vi.fn(), writeDriveProgress: vi.fn()
 }))
 
 import { CloudSync } from '../../src/js/cloud-sync.js'
@@ -32,6 +32,23 @@ beforeEach(() => {
 afterEach(async () => { sync.reset(); await library.close() })
 
 describe('CloudSync', () => {
+  it('shares one progress folder lookup during a scan and refreshes it for an explicit read',async()=>{
+    const records=[]
+    for (const id of ['one','two']) {
+      records.push(await library.addOrTouch({sourceType:'drive',name:`${id}.pdf`,size:4,
+        content:new NativeBlob(['file']),driveFileId:id,cloudAccountId:'account-1'}))
+    }
+    const scope={folder:'test-drive-state',generation:0}
+    drive.openDriveProgressRead.mockResolvedValue(scope)
+    await sync.sync()
+    expect(drive.openDriveProgressRead).toHaveBeenCalledOnce()
+    expect(drive.readDriveProgress).toHaveBeenCalledTimes(2)
+    expect(drive.readDriveProgress).toHaveBeenCalledWith('one',scope)
+    expect(drive.readDriveProgress).toHaveBeenCalledWith('two',scope)
+    await sync.syncBookProgress(records[0].id)
+    expect(drive.readDriveProgress).toHaveBeenLastCalledWith('one')
+  })
+
   it('persists a complete word count even when the book has no reading progress yet', async () => {
     const book=await library.addOrTouch({sourceType:'local',name:'counted.pdf',size:4,content:new NativeBlob(['file']),
       driveFileId:'word-drive',cloudAccountId:'account-1',contentRevision:'v1',wordCountContentRevision:'v1',

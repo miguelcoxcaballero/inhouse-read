@@ -386,10 +386,20 @@ impl Core{
   self.json(&string(&location),&object(&[("method","PUT".into()),("headers",object(&[("Content-Type",mime)])),("body",file)]),generation).await
  }
 
- async fn read_progress(self:Rc<Self>,drive_file_id:JsValue)->Result<JsValue,JsValue>{
+ async fn open_progress_read(self:Rc<Self>)->Result<JsValue,JsValue>{
   let generation=self.generation.get();
-  let Some(folder)=self.state_folder_lookup(generation).await?else{self.require(generation)?;return Ok(JsValue::NULL);};
+  let folder=self.state_folder_lookup(generation).await?;
   self.require(generation)?;
+  Ok(folder.map(|id|object(&[("folder",id),("generation",generation.into())])).unwrap_or(JsValue::UNDEFINED))
+ }
+ async fn read_progress(self:Rc<Self>,drive_file_id:JsValue,scope:JsValue)->Result<JsValue,JsValue>{
+  let generation=self.generation.get();
+  let folder=if scope.is_undefined(){self.state_folder_lookup(generation).await?}else{
+   self.require(number(&get(&scope,"generation")))?;
+   Some(get(&scope,"folder"))
+  };
+  self.require(generation)?;
+  let Some(folder)=folder else{return Ok(JsValue::NULL);};
   let query=params(&[("q",format!("'{}' in parents and name = '{}' and trashed = false",string(&folder),
     escape_drive_query(&format!("progress-{}.json",string(&drive_file_id)).into())).into()),
    ("fields","files(id,name,modifiedTime)".into()),("spaces","drive".into()),("pageSize","100".into())])?;
@@ -477,7 +487,9 @@ impl RustDriveClient{
   start(async move{core.upload(file,if options.is_undefined(){object(&[])}else{options},generation).await})
  }
  #[wasm_bindgen(js_name=readDriveProgress)]
- pub fn read_drive_progress(&self,drive_file_id:JsValue)->Promise{let core=self.core.clone();start(async move{core.read_progress(drive_file_id).await})}
+ pub fn read_drive_progress(&self,drive_file_id:JsValue,scope:JsValue)->Promise{let core=self.core.clone();start(async move{core.read_progress(drive_file_id,scope).await})}
+ #[wasm_bindgen(js_name=openDriveProgressRead)]
+ pub fn open_drive_progress_read(&self)->Promise{let core=self.core.clone();start(async move{core.open_progress_read().await})}
  #[wasm_bindgen(js_name=writeDriveProgress)]
  pub fn write_drive_progress(&self,drive_file_id:JsValue,progress:JsValue,state_file_id:JsValue)->Promise{
   let core=self.core.clone();start(async move{core.write_progress(drive_file_id,progress,state_file_id).await})

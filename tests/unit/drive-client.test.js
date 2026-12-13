@@ -263,6 +263,33 @@ describe('biblioteca y progreso de Drive', () => {
       fraction: .5, stateFileId: 'state-1', locator: { kind: 'pdf-page', value: 5 }
     })
   })
+
+  it('resolves the state folder once during a progress scan and retires it at sign-out',async()=>{
+    const ids=Array.from({length:6},(_,index)=>`book-${index}`)
+    let activeFolder='state-first'
+    globalThis.fetch=vi.fn(async target=>{
+      const url=new URL(target),query=url.searchParams.get('q')||''
+      if(query.includes("name = 'inhouse read'"))return json({files:[{id:'root'}]})
+      if(query.includes("name = '.inhouse-read-state'"))return json({files:[{id:activeFolder}]})
+      if(url.searchParams.get('alt')==='media'){
+        const driveFileId=url.pathname.split('/').at(-1).slice('progress-'.length)
+        return json({schemaVersion:1,driveFileId,fraction:.4})
+      }
+      const id=ids.find(book=>query.includes(`progress-${book}.json`))
+      expect(query).toContain(`'${activeFolder}' in parents`)
+      return json({files:[{id:`progress-${id}`,modifiedTime:'2026-09-27T00:00:00Z'}]})
+    })
+    const scope=await drive.openDriveProgressRead?.()
+    for(const id of ids)await expect(drive.readDriveProgress(id,scope)).resolves.toMatchObject({driveFileId:id,fraction:.4})
+    expect(fetch).toHaveBeenCalledTimes(2+ids.length*2)
+    drive.signOutDrive()
+    await expect(drive.readDriveProgress(ids[0],scope)).rejects.toThrow(/conexión.*cambiado/)
+    expect(fetch).toHaveBeenCalledTimes(2+ids.length*2)
+    activeFolder='state-second'
+    session()
+    await expect(drive.readDriveProgress(ids[0])).resolves.toMatchObject({driveFileId:ids[0],fraction:.4})
+    expect(fetch).toHaveBeenCalledTimes(6+ids.length*2)
+  })
 })
 
 it('checks room revisions with one metadata request after lookup and never downloads book bytes',async()=>{
