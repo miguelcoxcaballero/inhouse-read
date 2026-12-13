@@ -7,10 +7,12 @@ import { settledGeometryLength } from '../../tests/e2e/helpers/settled-geometry-
 const BOOKS = Number(process.env.PERF_BOOKS || 36);
 const THROTTLE = Number(process.env.PERF_THROTTLE || 4);
 const ROUNDS = Number(process.env.PERF_ROUNDS || 3);
+const DPR = Number(process.env.PERF_DPR || 1);
 const TRACE_SHADER = process.env.PERF_TRACE_SHADER === '1';
 const TRACE_CANVAS = process.env.PERF_TRACE_CANVAS === '1';
+const CAPTURE_SCENE = process.env.PERF_CAPTURE_SCENE === '1';
 const PREFIX = 'perf:book:';
-test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, deviceScaleFactor:1 });
+test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, deviceScaleFactor:DPR });
 
 async function seed(page) {
   await page.addInitScript(() => {
@@ -61,6 +63,31 @@ async function quiet(page) {
 
 test('scene startup cost', async ({ page }) => {
   const results = [];
+  await page.addInitScript(() => {
+    if (!PerformanceObserver.supportedEntryTypes.includes('longtask')) return;
+    const tasks = [];
+    const observer = new PerformanceObserver(list => tasks.push(...list.getEntries()));
+    observer.observe({type:'longtask',buffered:true});
+    const first = new MutationObserver(records => {
+      const scene = records.find(({target}) => target.classList?.contains('ihr-bookshelf-scene') &&
+        Number(target.dataset.renderCount) > 0)?.target;
+      if (!scene) return;
+      first.disconnect();
+      const at = performance.now();
+      const width = scene.width, height = scene.height;
+      // The observer receives the enclosing task only after the current turn.
+      // Let that delivery finish before taking the first-frame snapshot.
+      window.startupReadout = () => {
+        tasks.push(...observer.takeRecords());
+        observer.disconnect();
+        const durations = tasks.filter(task => task.startTime <= at).map(task => task.duration).sort((a,b) => a-b);
+        const percentile = proportion => durations[Math.ceil(durations.length*proportion) - 1] ?? null;
+        return {at,width,height,longTasks:durations.length,blockedMs:durations.reduce((sum,ms) => sum + ms - 50,0),
+          p50:percentile(.5),p95:percentile(.95),p99:percentile(.99),max:durations.at(-1) ?? null};
+      };
+    });
+    first.observe(document,{subtree:true,attributes:true,attributeFilter:['data-render-count']});
+  });
   if (TRACE_CANVAS) await page.addInitScript(() => {
     const prototype = globalThis.CanvasRenderingContext2D?.prototype;
     if (!prototype) return;
@@ -162,7 +189,12 @@ test('scene startup cost', async ({ page }) => {
     if (process.env.PERF_OUT) await writeFile(`${process.env.PERF_OUT}.${round}.cpuprofile`, JSON.stringify(profile));
     const shaderTrace = TRACE_SHADER ? await page.evaluate(()=>window.shaderTrace) : undefined;
     const canvasCopies = TRACE_CANVAS ? await page.evaluate(()=>window.canvasCopyTrace) : undefined;
-    results.push({ round, firstFrameMs, quietMs, shaderQueries:shaderTrace?.queries, shaderTrace, canvasCopies });
+    const firstPaint = await page.evaluate(() => window.startupReadout?.());
+    if (CAPTURE_SCENE && process.env.PERF_OUT) {
+      await expect(page.locator('.ihr-spine')).toHaveCount(BOOKS);
+      await page.screenshot({path:`${process.env.PERF_OUT}.${round}.png`});
+    }
+    results.push({ round, firstFrameMs, quietMs, firstPaint, shaderQueries:shaderTrace?.queries, shaderTrace, canvasCopies });
     console.log(`startup #${round}: first scene frame ${firstFrameMs} ms, quiet ${quietMs} ms`);
     await session.detach();
   }

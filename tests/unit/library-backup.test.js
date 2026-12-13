@@ -412,6 +412,25 @@ it('preserves independent physical placements made on two devices before either 
  expect(positions(fresh)).toEqual([.31,.39])
 })
 
+it('resolves simultaneous moves of the same book to the same pose on both devices',async()=>{
+ const key='inhouse-read-shelf-physics-v1',a=device(),b=device()
+ const book=await add(a)
+ const write=(d,id,x)=>d.storage.setItem(key,JSON.stringify([2,[20261018,0],[
+  [`book:${id}`,0,[.1,.02,0,1],[.02,.2,.15],[0,.58,0,.3],x,.06,-.4,null]
+ ]]))
+ write(a,book.id,.1)
+ await a.sync();await b.sync()
+ const [copy]=await b.library.listAll()
+ vi.mocked(Date.now).mockReturnValue(10_000)
+ write(a,book.id,.2);write(b,copy.id,.3)
+ a.backup.markSettingChanged('account',key);b.backup.markSettingChanged('account',key)
+ const left=await a.backup.captureRoom('account'),right=await b.backup.captureRoom('account')
+ expect(left.settings[key].at).toBe(right.settings[key].at)
+ const expected=left.settings[key].device>right.settings[key].device ? .2 : .3
+ await b.backup.receiveSnapshot('account',left);await a.backup.receiveSnapshot('account',right)
+ for(const d of [a,b])expect(JSON.parse(d.storage.getItem(key))[2][0][5]).toBe(expected)
+})
+
 it('keeps a removed book out of the physical room when a peer moves a different book',async()=>{
  const key='inhouse-read-shelf-physics-v1',a=device(),b=device()
  const first=await add(a,'one.epub'),second=await add(a,'two.epub')
@@ -501,6 +520,44 @@ it('preserves a pending removal and leaves a new local edit pending if it races 
  b.backup.markBookChanged('account',copy.id,['quotes'])
  await a.backup.receiveSnapshot('account',await b.backup.captureRoom('account'))
  expect((await a.library.get(source.id)).quotes.map(quote=>quote.id).sort()).toEqual(['late','peer'])
+})
+
+it.each(['direct delivery','fresh Drive restore'])('retains removal with a slow reader clock after %s',async path=>{
+ const a=device(),source=await add(a);await a.sync();const b=device()
+ const direct=path==='direct delivery'
+ if(direct)await b.sync()
+ const quote={id:'future',text:'Quote saved on the other device',fraction:.4,locator:{kind:'pdf-page',value:4}}
+ vi.mocked(Date.now).mockReturnValue(120_000)
+ await a.library.patch(source.id,{quotes:[quote]},{readingPlacesBefore:{quotes:[]}})
+ if(direct){
+  a.backup.markBookChanged('account',source.id,['quotes'])
+  await b.backup.receiveSnapshot('account',await a.backup.captureRoom('account'))
+ }else{await a.sync();await b.sync()}
+ const [copy]=await b.library.listAll()
+ expect(copy.quotes).toEqual([quote])
+
+ vi.mocked(Date.now).mockReturnValue(60_000)
+ await b.library.patch(copy.id,{quotes:[]},{readingPlacesBefore:{quotes:[quote]}})
+ b.backup.markBookChanged('account',copy.id,['quotes'])
+ await a.backup.receiveSnapshot('account',await b.backup.captureRoom('account'))
+ expect((await a.library.get(source.id)).quotes).toEqual([])
+ await b.sync()
+ expect((await b.library.get(copy.id)).quotes).toEqual([])
+})
+
+it('recovers reader edits from IndexedDB after closing before the room capture',async()=>{
+ const a=device(),source=await add(a);await a.sync();const b=device();await b.sync();const [copy]=await b.library.listAll()
+ const original={id:'offline',text:'Quote saved at close',fraction:.2,locator:{kind:'pdf-page',value:2}}
+ const peer={id:'peer',text:'Quote from the other reader',fraction:.4,locator:{kind:'pdf-page',value:4}}
+ await b.library.patch(copy.id,{quotes:[original]},{readingPlacesBefore:{quotes:[]}})
+ b.backup.reset()
+ await a.library.patch(source.id,{quotes:[peer]},{readingPlacesBefore:{quotes:[]}})
+ await a.sync();await b.sync()
+ const reopened=await b.library.get(copy.id)
+ expect(reopened.quotes.map(quote=>quote.id).sort()).toEqual(['offline','peer'])
+ expect(reopened.readingPlaceEdits).toBeNull()
+ const fresh=device();await fresh.sync()
+ expect((await fresh.library.listAll())[0].quotes.map(quote=>quote.id).sort()).toEqual(['offline','peer'])
 })
 it('does not republish a passive stale page with a new timestamp after a direct progress update',async()=>{
  const a=device(),original=await add(a);await a.sync();const b=device();await b.sync();const [remote]=await b.library.listAll()

@@ -53,6 +53,9 @@ test('a final live placement survives a delayed checkpoint, resizing, stale fram
 test('simultaneous moves on different shelves survive direct delivery and a fresh restore',async({browser},info)=>{
  test.setTimeout(300000);
  const key='inhouse-read-shelf-physics-v1',contexts=[];
+ // Two full-density WebGL shelves share the software renderer on the test host.
+ // The product's steady-state movement and convergence checks keep their budgets.
+ const twoBookRestoreTimeout=2*SYNCED_FIRST_SHELF;
  let pauseWrites=false,releaseWrites;
  const paused=new Promise(resolve=>releaseWrites=resolve);
  const drive=driveServer({beforeUpload:meta=>pauseWrites&&meta.name?.startsWith('library-v1-')?paused:undefined});
@@ -84,12 +87,19 @@ test('simultaneous moves on different shelves survive direct delivery and a fres
   for(const channel of __roomChannels.filter(c=>c.readyState==='open')){
    const send=channel.send.bind(channel);
    restoreRoomSend.push(()=>{channel.send=send;});
-   channel.send=data=>heldRoomSends.push(()=>send(data));
+   channel.send=data=>{
+    // Keep RTC health probes flowing while holding both state and motion.
+    if(channel.label==='inhouse-read-interactive-v1'){
+     const {t}=JSON.parse(data);
+     if(t==='ping'||t==='pong')return send(data);
+    }
+    heldRoomSends.push({label:channel.label,send:()=>send(data)});
+   };
   }
  });
  const resume=page=>page.evaluate(()=>{
   for(const restore of restoreRoomSend)restore();
-  for(const send of heldRoomSends)send();
+  for(const packet of heldRoomSends)packet.send();
   heldRoomSends=[];
  });
  const drag=async(page,point,offset)=>{
@@ -104,13 +114,14 @@ test('simultaneous moves on different shelves survive direct delivery and a fres
   }finally{await touch.detach();}
  };
  try{
-  const a=await make(390,false);await seedShelf(a);await drive.connect(a.context());await a.reload();
-  await expect.poll(()=>drive.manifests().some(snapshot=>snapshot.books.length===6&&snapshot.settings[key]),{timeout:30000}).toBe(true);
-  const b=await make(940);await b.goto(URL);
-  await expect(b.locator('.ihr-spine')).toHaveCount(6,{timeout:SYNCED_FIRST_SHELF});
+  const a=await make(390,false);await seedShelf(a,{pair:true});await drive.connect(a.context());await a.reload();
+  await quietShelf(a.locator('.ihr-bookshelf-scene'));
+  await expect.poll(()=>drive.manifests().some(snapshot=>snapshot.books.length===2&&snapshot.settings[key]),{timeout:30000}).toBe(true);
+  const b=await make(430);await b.goto(URL);
+  await expect(b.locator('.ihr-spine')).toHaveCount(2,{timeout:twoBookRestoreTimeout});
   for(const page of [a,b]){await quietShelf(page.locator('.ihr-bookshelf-scene'));await syncChannels(page);}
 
-  const aPoint=await visibleMiddleBookPoint(a,[.5,.65,.35],0),bPoint=await visibleMiddleBookPoint(b,[.5,.65,.35],2);
+  const aPoint=await visibleMiddleBookPoint(a,[.5,.65,.35],0),bPoint=await visibleMiddleBookPoint(b,[.5,.65,.35],1);
   expect(aPoint).toBeTruthy();expect(bPoint).toBeTruthy();
   const aIds=await ids(a),bIds=await ids(b),aDrive=aIds[aPoint.id],bDrive=bIds[bPoint.id];
   expect(aDrive).toBeTruthy();expect(bDrive).toBeTruthy();expect(aDrive).not.toBe(bDrive);
@@ -119,6 +130,10 @@ test('simultaneous moves on different shelves survive direct delivery and a fres
   await Promise.all([drag(a,aPoint,42),drag(b,bPoint,52)]);
   const settled=[await pose(a,aPoint.id),await pose(b,bPoint.id)];
   expect(settled[0]).not.toEqual(initial[0]);expect(settled[1]).not.toEqual(initial[1]);
+  for(const page of [a,b])await expect.poll(()=>page.evaluate(()=>heldRoomSends.map(packet=>packet.label)))
+   .toContain('inhouse-read-room-v1');
+  expect(await pose(a,byDrive(aIds,bDrive))).toEqual(initial[1]);
+  expect(await pose(b,byDrive(bIds,aDrive))).toEqual(initial[0]);
   await Promise.all([a,b].map(resume));
   const phases=async(page,records)=>[await pose(page,byDrive(records,aDrive)),await pose(page,byDrive(records,bDrive))];
   await expect.poll(()=>phases(a,aIds),{timeout:30000}).toEqual(settled);
@@ -128,7 +143,8 @@ test('simultaneous moves on different shelves survive direct delivery and a fres
    const rows=JSON.parse(manifest.settings[key]?.value??'null')?.[2]||[];
    return [aDrive,bDrive].every((id,index)=>JSON.stringify(rows.find(row=>row[0]===`book:drive:${id}`)?.slice(5,8))===JSON.stringify(settled[index]));
   }),{timeout:35000}).toBe(true);
-  const fresh=await make(680);await fresh.goto(URL);await expect(fresh.locator('.ihr-spine')).toHaveCount(6,{timeout:SYNCED_FIRST_SHELF});
+  await Promise.all([a,b].map(page=>page.context().close()));
+  const fresh=await make(450);await fresh.goto(URL);await expect(fresh.locator('.ihr-spine')).toHaveCount(2,{timeout:twoBookRestoreTimeout});
   await quietShelf(fresh.locator('.ihr-bookshelf-scene'));
   const restored=await phases(fresh,await ids(fresh));expect(restored).toEqual(settled);
   await info.attach('concurrent-placements',{body:JSON.stringify({initial,settled,restored}),contentType:'application/json'});

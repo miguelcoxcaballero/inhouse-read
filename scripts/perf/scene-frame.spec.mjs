@@ -15,9 +15,11 @@ const DRAG_THROTTLE = Number(process.env.PERF_DRAG_THROTTLE || 1);
 const SHELF = process.env.PERF_SHELF || 'walnut';
 const FRAMES = Number(process.env.PERF_FRAMES || 150);
 const DPR = Number(process.env.PERF_DPR || 1);
+const FRAME_BUDGET_MS = 1000 / 120;
 const DRAG_SAMPLES = Number(process.env.PERF_DRAG_SAMPLES || 1);
 const ROUNDS = Number(process.env.PERF_ROUNDS || 3);
 const SCENARIOS = (process.env.PERF_SCENARIOS || 'scroll,drag,turn').split(',');
+const TRACE_PAN = process.env.PERF_TRACE_PAN === '1';
 const PREFIX = 'perf:book:';
 test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, deviceScaleFactor:DPR });
 
@@ -34,17 +36,21 @@ async function seed(page, mode) {
       { key:'lamp:perf-b', lampId:'tarnaby', shelf:3, x:.86, isOn:true }
     ]));
     // Every animation frame callback is timed while a measurement is armed.
-    const probe = window.__frameProbe = { on:false, frames:[], current:0 };
+    const probe = window.__frameProbe = { on:false, frames:[], current:null };
     const native = window.requestAnimationFrame.bind(window);
-    // The callbacks of one frame run in one task; a timeout queued by the first closes the frame.
-    let scheduled = false;
-    const close = () => { scheduled = false; probe.frames.push(probe.current); probe.current = 0; };
+    // All callbacks for a frame receive the same timestamp. A timeout can
+    // arrive after a later frame and lump two samples together when busy.
     window.requestAnimationFrame = callback => native(time => {
       if (!probe.on) return callback(time);
+      let frame = probe.current;
+      if (frame?.time !== time) {
+        probe.current = frame = { time, callbacks:0, ms:0 };
+        probe.frames.push(frame);
+      }
       const start = performance.now();
       try { return callback(time); } finally {
-        probe.current += performance.now() - start;
-        if (!scheduled) { scheduled = true; setTimeout(close, 0); }
+        frame.ms += performance.now() - start;
+        frame.callbacks++;
       }
     });
   }, { mode, shelf:SHELF });
@@ -130,7 +136,7 @@ async function measured(page, session, run, rate) {
   const metrics = async () => Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
   const before = await metrics();
   await session.send('Profiler.start');
-  await page.evaluate(() => { const p = window.__frameProbe; p.frames = []; p.current = 0; p.on = true; });
+  await page.evaluate(() => { const p = window.__frameProbe; p.frames = []; p.current = null; p.on = true; });
   await run();
   await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
   const frames = await page.evaluate(() => { const p = window.__frameProbe; p.on = false; return p.frames; });
@@ -141,14 +147,55 @@ async function measured(page, session, run, rate) {
     .map(name => [name, Number(((after[name] ?? 0) - (before[name] ?? 0)).toFixed(4))]));
   if (process.env.PERF_OUT) await writeFile(`${process.env.PERF_OUT}.${Date.now()}.cpuprofile`, JSON.stringify(profile));
   await session.send('Emulation.setCPUThrottlingRate', { rate:1 });
-  const sorted = frames.filter(value => value > 0).sort((a, b) => a - b);
+  const sorted = frames.map(frame => frame.ms).sort((a, b) => a - b);
   const pick = q => sorted.length ? Number(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))].toFixed(3)) : null;
   const nearestRank = percentile => sorted.length ? Number(sorted[Math.ceil(percentile * sorted.length) - 1].toFixed(3)) : null;
+  const withinBudget = sorted.filter(ms => ms <= FRAME_BUDGET_MS).length;
+  const callbackBudget = { ms:FRAME_BUDGET_MS, within:withinBudget,
+    fraction:sorted.length ? withinBudget / sorted.length : null };
   return { work, frames:sorted.length, medianMs:pick(.5), p90Ms:pick(.9), p50Ms:nearestRank(.5), p95Ms:nearestRank(.95), p99Ms:nearestRank(.99),
-    maxMs:pick(1), totalMs:Number(sorted.reduce((a, b) => a + b, 0).toFixed(2)), profile:summarize(profile) };
+    maxMs:pick(1), totalMs:Number(sorted.reduce((a, b) => a + b, 0).toFixed(2)), callbackBudget, profile:summarize(profile) };
+}
+
+async function preparePan(page, scene) {
+  const {x,y,width} = await scene.boundingBox();
+  const middle = x + width / 2, top = y + 100;
+  const session = await page.context().newCDPSession(page);
+  const points = distance => [{x:middle-distance/2,y:top,id:0},{x:middle+distance/2,y:top,id:1}];
+  try {
+    await session.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:points(100)});
+    for (const distance of [135,170,200]) {
+      await session.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:points(distance)});
+    }
+    await session.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+  } finally { await session.detach(); }
+  await expect(scene).toHaveAttribute('data-inspection-zoom','2.0000');
+  await quiet(scene);
 }
 
 const scenarios = {
+  // After preparation zooms the 3D room, use actual touch input to move its
+  // cached pixels and run through the tile boundaries in both directions.
+  async pan(page) {
+    const scene = page.locator('.ihr-bookshelf-scene');
+    const {x,y,width,height} = await scene.boundingBox();
+    const middle = x + width / 2, top = y + height * .32;
+    const prior = await scene.getAttribute('data-inspection-pan');
+    const session = await page.context().newCDPSession(page);
+    const move = (type,dx) => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints:type==='touchEnd' ? [] : [{x:middle+dx,y:top,id:0}]
+    });
+    try {
+      await move('touchStart',0);
+      for (let frame=1; frame<=FRAMES; frame++) {
+        const distance = Math.min(width * .32,140) * Math.sin(frame / 8);
+        await move('touchMove',distance);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      await expect(scene).not.toHaveAttribute('data-inspection-pan',prior);
+      await move('touchEnd',0);
+    } finally { await session.detach(); }
+  },
   // Frontal view: the camera follows a steady scroll, one draw per frame.
   async scroll(page) {
     await page.evaluate(async frames => {
@@ -215,10 +262,25 @@ test('scene frame cost', async ({ page }) => {
     for (let round = 0; round < ROUNDS; round++) {
       const context = page.context(), fresh = round === 0 && name === SCENARIOS[0] ? page : await context.newPage();
       const scene = await seed(fresh, mode);
+      if (name === 'pan') await preparePan(fresh,scene);
+      if (name === 'pan' && TRACE_PAN) await scene.evaluate(canvas => {
+        const samples = [];
+        const read = () => {
+          const { inspectionCompositorFrames, inspectionCacheActive, inspectionCacheMissReason, inspectionDirtySource,
+            inspectionPan, inspectionSnapshotResolution, inspectionMoving, snapshotRenderCount, renderCount } = canvas.dataset;
+          samples.push({at:performance.now(),inspectionCompositorFrames,inspectionCacheActive,inspectionCacheMissReason,
+            inspectionDirtySource,inspectionPan,inspectionSnapshotResolution,inspectionMoving,snapshotRenderCount,renderCount});
+        };
+        const observer = new MutationObserver(read);
+        observer.observe(canvas,{attributes:true,attributeFilter:['data-render-count','data-inspection-cache-miss-reason']});
+        read();
+        window.readPanTrace = () => { observer.disconnect(); return samples; };
+      });
       const session = await context.newCDPSession(fresh);
       await session.send('Profiler.enable');
       const rate = name === 'drag' ? DRAG_THROTTLE : THROTTLE;
       const result = await measured(fresh, session, () => scenarios[name](fresh), rate);
+      if (name === 'pan' && TRACE_PAN) result.panTrace = await fresh.evaluate(() => window.readPanTrace());
       results.push({ name, round, throttle:rate, ...result, renders:Number(await scene.getAttribute('data-render-count')) });
       await save(results);
       await session.detach();

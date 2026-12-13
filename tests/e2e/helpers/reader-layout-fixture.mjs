@@ -17,29 +17,32 @@ export async function quietShelf(scene) {
   }, { timeout:30_000 }).toBe(true);
 }
 
-export async function seedShelf(page, {domino=false,single=false,withLamp=false,mode='isometric',shelfType='baggebo',bookFile='tiny.pdf'}={}) {
-  await page.addInitScript(({ lampKey, plantKey, domino, single, withLamp, mode, shelfType }) => {
+export async function seedShelf(page, {domino=false,single=false,pair=false,withLamp=false,mode='isometric',shelfType='baggebo',bookFile='tiny.pdf'}={}) {
+  const count = single ? 1 : pair ? 2 : 6;
+  const hasPlant = count === 6;
+  const hasLamp = count === 6 || (single && withLamp);
+  await page.addInitScript(({ lampKey, plantKey, domino, hasPlant, hasLamp, mode, shelfType }) => {
     if(!/^https?:$/.test(location.protocol))return;
     localStorage.setItem('inhouse-read-shelf-view', mode);
     localStorage.setItem('inhouse-read-shelf-type', shelfType);
-    localStorage.setItem(plantKey, JSON.stringify(single ? [] : [
+    localStorage.setItem(plantKey, JSON.stringify(hasPlant ? [
       { key:'plant:motion', seed:'motion', catalogId:'sansevieria', variant:'sansevieria',
         potId:'muskot', width:42, height:124, shelf:domino?2:0, x:.76 }
-    ]));
-    localStorage.setItem(lampKey, JSON.stringify(single && !withLamp ? [] : [
+    ] : []));
+    localStorage.setItem(lampKey, JSON.stringify(hasLamp ? [
       { key:'lamp:motion', lampId:'tarnaby', shelf:1, x:.56, isOn:true }
-    ]));
-  }, { lampKey:LAMP_KEY, plantKey:PLANT_KEY, domino, single, withLamp, mode, shelfType });
+    ] : []));
+  }, { lampKey:LAMP_KEY, plantKey:PLANT_KEY, domino, hasPlant, hasLamp, mode, shelfType });
   await page.goto(TARGET_URL);
   await expect(page.locator('.ihr-bookshelf')).toBeVisible();
   const bytes = [...await readFile('tests/e2e/fixtures/'+bookFile)];
-  await page.evaluate(async ({ bytes, prefix, geometry, domino, single }) => {
+  await page.evaluate(async ({ bytes, prefix, geometry, domino, single, pair, count }) => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open('inhouse-read');
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);
     });
     const covers = [];
-    for (let index = 0; index < 6; index++) {
+    for (let index = 0; index < count; index++) {
       const canvas = document.createElement('canvas'); canvas.width = 800; canvas.height = 1200;
       const context = canvas.getContext('2d');
       context.fillStyle = ['#18364b', '#713b42', '#375a46'][Math.floor(index / 2)];
@@ -48,25 +51,25 @@ export async function seedShelf(page, {domino=false,single=false,withLamp=false,
       covers.push(await new Promise(resolve => canvas.toBlob(resolve, 'image/png')));
     }
     const transaction = db.transaction('books', 'readwrite'), books = transaction.objectStore('books');
-    for (let index = 0; index < (single ? 1 : 6); index++) books.put({
+    for (let index = 0; index < count; index++) books.put({
       id:`${prefix}${index}`, title:`Libro ${index + 1}`, name:`motion-${index}.pdf`,
       format:'PDF', sourceType:'local', mimeType:'application/pdf', pageCount:260,
       ...geometry,
-      content:new Blob([new Uint8Array(bytes)], { type:'application/pdf' }), cover:covers[index],
+      content:new Blob([new Uint8Array(bytes), ...(pair ? [`\n% test volume ${index}\n`] : [])], { type:'application/pdf' }), cover:covers[index],
       coverFinish:index % 2 ? 'satin' : 'glossy', spineSurfaceFinish:index % 2 ? 'satin' : 'glossy',
       spineColorOverride:['#18364b', '#713b42', '#375a46'][Math.floor(index / 2)],
-      shelfPosition:single ? {shelf:1,x:.5} : domino ? {shelf:index<5?0:2,x:index<5?.15+index*.04:.2} : { shelf:Math.floor(index / 2), x:index % 2 ? .38 : .19 }, shelfOrder:index,
+      shelfPosition:single ? {shelf:1,x:.5} : pair ? {shelf:index,x:.5} : domino ? {shelf:index<5?0:2,x:index<5?.15+index*.04:.2} : { shelf:Math.floor(index / 2), x:index % 2 ? .38 : .19 }, shelfOrder:index,
       addedAt:Date.now(), lastOpenedAt:Date.now() - index, progressFraction:0
     });
     await new Promise((resolve, reject) => {
       transaction.oncomplete = resolve; transaction.onerror = () => reject(transaction.error);
     }); db.close();
-  }, { bytes, prefix:BOOK_PREFIX, geometry:await settledGeometryLength(78_000, 'shelf-motion'), domino, single });
+  }, { bytes, prefix:BOOK_PREFIX, geometry:await settledGeometryLength(78_000, 'shelf-motion'), domino, single, pair, count });
   await page.reload();
   const scene = page.locator('.ihr-bookshelf-scene');
-  await expect(page.locator('.ihr-spine')).toHaveCount(single ? 1 : 6, {timeout:90000});
-  await expect(page.locator('.ihr-plant')).toHaveCount(single ? 0 : 1);
-  await expect(page.locator('.ihr-lamp')).toHaveCount(single && !withLamp ? 0 : 1);
+  await expect(page.locator('.ihr-spine')).toHaveCount(count, {timeout:90000});
+  await expect(page.locator('.ihr-plant')).toHaveCount(hasPlant ? 1 : 0);
+  await expect(page.locator('.ihr-lamp')).toHaveCount(hasLamp ? 1 : 0);
   await expect(scene).toHaveAttribute('data-shelf-type', shelfType);
   await expect(scene).toHaveAttribute('data-view-progress', mode === 'isometric' ? '1' : '0');
   await quietShelf(scene);

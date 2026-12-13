@@ -326,3 +326,34 @@ En el puente PCM se buscaba cada marca desde el principio de la lista y se recor
 [1.9.22](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49152134649/job/151203443288) pasó 280 pruebas dirigidas y cuatro recorridos en Chromium. La suite completa dio 9.562 aprobadas, seis omitidas y un fallo también observado en 1.9.21. ReaderExperience expone 39 métodos desde la incorporación de refreshPlaces en 1.9.20. Se comprueba expresamente su presencia y se mantiene la validación del despacho Rust de todos los miembros antes de publicar.
 
 La verificación pública de 1.9.21 tampoco vio la nueva versión en 420 s. Conservar el aviso a 180 s y la comprobación estricta de versión. Continuar observando hasta 900 s y evitar descargar los mismos módulos en cada consulta al HTML. Simulando una propagación de 550 s se hicieron 60 solicitudes en vez de las 168 de consultar los tres archivos en cada intento. Los errores HTTP y las interacciones fallidas siguen deteniendo la prueba.
+
+## 1.9.24 · Conservar cambios concurrentes
+
+### Anotaciones confirmadas antes de enviar el estado
+
+Un ensayo entre dos lectores registró la cita de la página 2 en IndexedDB, pero su dispositivo recibió la cita de la página 4 antes de publicar la propia. Ambas bases terminaron con solo la cita de la página 4. La prueba unitaria de 1.9.20 reproduce esa ventana dejando pasar la entrega directa entre la transacción local y la notificación de captura.
+
+La transacción del lector registra las altas y retiradas observadas junto con las anotaciones. La recepción directa y la copia durable fusionan esos cambios por elemento. Después de guardar el estado fusionado se retiran los cambios ya incluidos, con una comprobación de la revisión por si el lector volvió a editar durante la escritura. Pasaron las pruebas de incorporación, retirada y edición durante la limpieza, y los 70 escenarios diferenciales de sincronización. Un ensayo independiente vuelve a abrir IndexedDB después del cierre entre la transacción y la captura y comprueba que la cita se envía al otro lector.
+
+### Posiciones físicas concurrentes
+
+Dos almacenes independientes con un estado inicial de 0,10 y 0,20 movieron libros distintos a 0,27 y 0,37. La 1.9.20 conservó el estado entero del último emisor y dejó 0,10 y 0,37. El candidato conserva las dos posiciones con una marca por objeto compatible con el registro del estado completo. Se comprueba también otro par de cambios con un mensaje remoto en cola durante la captura, la restauración desde un Drive simulado y la retirada de un libro mientras otro se mueve. Si cambia el tipo de mueble, se aplica el estado completo más reciente para mantener sus posiciones compatibles con la geometría.
+
+El valor que usan versiones anteriores sigue siendo el arreglo JSON de la sala. El registro opcional `poseClocks` conserva la última edición por objeto y las retiradas observadas. Las coordenadas físicas conservan su escala, la geometría y los anclajes ya normalizados. Pasaron 53 pruebas dirigidas, incluidos los 70 escenarios diferenciales de sincronización, y el caso adicional de retirada de un libro. Reproducir con `npx vitest run tests/unit/library-backup.test.js tests/unit/cloud-compat-fixtures.test.js tests/unit/cloud-differential.test.js tests/unit/live-room-native.test.js`.
+
+El prototipo sobre 1.9.21 pasó 212 pruebas dirigidas en 12 archivos. Incluyen el registro de anotaciones, las posiciones independientes, las referencias WASM de los modelos, el giro y el contrato de despacho del lector.
+
+Con Node 22 pasó la comprobación adicional de dos movimientos simultáneos sobre el mismo libro. En un empate de tiempo ambos almacenes aplican el mismo orden por identificador de dispositivo. El recorrido Chromium de dos lectores abiertos pasó altas y retiradas de marcadores y citas antes de soltar la copia de Drive simulada.
+
+En Chromium, dos clientes táctiles movieron libros de baldas distintas mientras se retenían los mensajes de movimiento y la escritura de Drive. Cada cliente mantuvo su edición local antes de recibir al otro. Tras liberar la entrega, ambos tuvieron las dos poses y un tercer perfil recuperó las mismas posiciones desde el Drive simulado con los dos primeros cerrados. El ensayo pasó sobre el prototipo basado en 1.9.21. En ensayos anteriores el segundo perfil agotó 30 s de arranque con GPU por software, y un bloqueo de la prueba interrumpió las señales de salud de RTC. El ensayo final conserva esas señales y reserva 60 s al montaje de los dos libros.
+
+
+### Inicio del arrastre y paneo
+
+La primera muestra de un arrastre recalculaba el identificador de un estado que la estantería ya había instalado. Se reutiliza el identificador vigente al emitir la primera muestra. La prueba del adaptador observó un cálculo adicional en la referencia y ninguno en el candidato. Comprobó también el identificador que lleva el mensaje y el cambio posterior de identidad del libro.
+
+Con el WASM de producción, Node 22 y 100 agarres sintéticos por perfil, el cálculo redundante costó una mediana de 0,47 ms con 36 libros, 2,53 ms con 160 y 9,35 ms con 1000, tomando la mediana de cinco rondas alternadas. Con 1000 libros, la mediana de los P95 por ronda fue de 30,89 ms. El candidato conserva el mismo identificador byte a byte. Reproducir con `node scripts/perf/measure-room-grab-revision.mjs`. Esta medición aísla el cálculo del identificador.
+
+En el prototipo anterior, Chromium con SwiftShader, 12 libros, dos luces y CPU limitada 4× entregó 53 grupos de callbacks durante un paneo de 36 movimientos táctiles. A DPR 3, 18 grupos quedaron dentro de 8,33 ms (34,0%). P50, P95 y P99 fueron 70,3, 374,5 y 537,2 ms. El perfil identificó repintados completos iniciados en `setInspectionView`. El ensayo usa CPU y GPU por software en un equipo compartido. Se reproduce con `PERF_DPR=3 PERF_BOOKS=12 PERF_THROTTLE=4 PERF_SCENARIOS=pan PERF_ROUNDS=1 PERF_FRAMES=36 PERF_OUT=/tmp/read-pan.json npx playwright test -c scripts/perf/scene-frame.config.mjs`. Activar `PERF_TRACE_PAN=1` para registrar las causas por las que se descarta la imagen guardada.
+
+Las capturas de la 1.9.20 y del prototipo posterior, ambas de 1170 × 2532 y con 12 libros, coincidieron en 2 939 191 de 2 962 440 píxeles. La diferencia media fue de 0,036 sobre 255 y la variación se concentró en el material de una planta. El mueble, los libros y los controles mantuvieron el mismo aspecto en la revisión. Repetir con `PERF_SPEC=startup PERF_DPR=3 PERF_BOOKS=12 PERF_THROTTLE=1 PERF_ROUNDS=1 PERF_CAPTURE_SCENE=1 PERF_OUT=/tmp/read-cabinet.json npx playwright test -c scripts/perf/scene-frame.config.mjs`, poniendo en `PERF_DIST` el build correspondiente.

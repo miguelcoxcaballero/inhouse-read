@@ -273,7 +273,7 @@ impl Core{
      set(&fields,field,&entry);journal_applied=true;
     }else{journal_complete=false;}
    }
-   let edit_clock=get(&book,local_places::EDIT_CLOCK);
+   let mut edit_clock=get(&book,local_places::EDIT_CLOCK);
    let removed=Array::from(&settle(call(&self.library,"listRemoved",&[])).await?);
    let removal=removed.iter().find(|candidate|get(candidate,"driveFileId").as_string().as_deref()==Some(id.as_str())&&get(candidate,"cloudAccountId")==account_id);
    self.guard(generation)?;
@@ -326,6 +326,9 @@ impl Core{
    // A remote book without bytes must take the Drive download path.
    if !book.is_truthy(){
     let entry=object(&[]);assign(&entry,&values)?;
+    let place_clock=["bookmarks","quotes"].into_iter().filter(|field|has_own(&values,field))
+     .map(|field|number_or_zero(&get(&get(&fields,field),"at"))).fold(0.0,f64::max);
+    if place_clock>0.0{set(&entry,local_places::EDIT_CLOCK,&place_clock.into());}
     set(&entry,"sourceType",&"drive".into());set(&entry,"driveFileId",&id.clone().into());set(&entry,"cloudAccountId",&account_id);
     book=settle(call(&self.library,"addOrTouch",&[&entry,&object(&[("restoreRemoved",JsValue::TRUE)])])).await?;
     self.guard(generation)?;
@@ -339,21 +342,30 @@ impl Core{
    }else{
     let patch=object(&[]);
     let current=self.metadata(&book)?;
+    let mut place_clock=number_or_zero(&edit_clock);
     for (field,value) in entries(&values){
      if observed.has(&id.clone().into())&&json(&get(&current,&field))?!=json(&get(&observed.get(&id.clone().into()),&field))?{continue;}
+     if matches!(field.as_str(),"bookmarks"|"quotes"){
+      place_clock=place_clock.max(number_or_zero(&get(&get(&fields,&field),"at")));
+     }
      if json(&get(&current,&field))?!=json(&value)?||(field=="shelfVisualId"&&get(&book,&field)!=value){set(&patch,&field,&value);}
     }
+    // Future local edits advance from the clock of the annotation now in
+    // IndexedDB, even when the device that authored it has a faster wall clock.
+    if place_clock>number_or_zero(&edit_clock){set(&patch,local_places::EDIT_CLOCK,&place_clock.into());}
     if Object::keys(patch.unchecked_ref::<Object>()).length()>0{
-     let still=current.clone();let core=self.clone();
+     let still=current.clone();let core=self.clone();let before_edit=edit_clock.clone();
      let guard:Closure<dyn FnMut(JsValue)->Result<JsValue,JsValue>>=Closure::wrap(Box::new(move|latest:JsValue|->Result<JsValue,JsValue>{
       // A local edit made while Drive was loading must win next time.
-      Ok(JsValue::from_bool(core.guard(generation).is_ok()&&json(&core.metadata(&latest)?)?==json(&still)?))
+      Ok(JsValue::from_bool(core.guard(generation).is_ok()&&get(&latest,local_places::EDIT_CLOCK)==before_edit
+       &&json(&core.metadata(&latest)?)?==json(&still)?))
      }));
      let saved=settle(call(&self.library,"patch",&[&get(&book,"id"),&patch,&object(&[("ifCurrent",guard.as_ref().clone())])])).await?;drop(guard);
      self.guard(generation)?;if !saved.is_truthy(){continue;}
      if (has_own(&patch,"bookmarks")||has_own(&patch,"quotes"))&&get(&self.host,"onReadingPlaces").is_function(){
       call(&self.host,"onReadingPlaces",&[&get(&saved,"id")])?;
      }
+     edit_clock=get(&saved,local_places::EDIT_CLOCK);
      book=saved;
     }
    }
