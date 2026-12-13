@@ -14,7 +14,7 @@ await mkdir(evidence, { recursive: true })
 // Once the expected version is served, never retry a failed interaction.
 async function waitForVersion(request) {
   const started = Date.now()
-  const deadline = started + 900000
+  const deadline = started + 1_200_000
   let checkedMain = null
   let delayed = false
   do {

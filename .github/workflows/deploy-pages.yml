@@ -89,7 +89,7 @@ jobs:
     name: Verify published PDF and EPUB in Chromium
     needs: deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 21
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
