@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.11 — Paneo a densidad nativa
+
+Al desplazar la estantería ampliada, cada nueva imagen incluye un margen que se reutiliza en los movimientos siguientes. La imagen se mantiene en el lienzo a la resolución de pantalla.
+
 ## 1.9.11 — Lectura limitada de portadas al preparar la estantería
 
 La caché de inicio procesa hasta cuatro portadas a la vez. Si la escena ya está lista, interrumpe las lecturas pendientes de la vista previa. Se conserva el orden de las portadas y el formato de la clave.

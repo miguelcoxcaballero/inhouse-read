@@ -31,3 +31,18 @@ it('rejects invalidated direct frames and supports drivers that cannot retain th
   expect(fallback.surface.present(descriptor)?.texture).toBeDefined();
   expect(fallback.cache.capture).toHaveBeenCalledOnce();
 });
+
+it('can decline a direct tile without copying and archive a live tile in a separate slot', () => {
+  const fallback = fixture(false);
+  expect(fallback.surface.present(fallback.descriptor,false)).toBeNull();
+  expect(fallback.cache.capture).not.toHaveBeenCalled();
+
+  const {cache,descriptor,surface} = fixture(true);
+  const frame = surface.present(descriptor,false), inspectionSlot = {};
+  cache.capture.mockReturnValueOnce(null);
+  expect(surface.archive(frame,inspectionSlot)).toBeNull();
+  expect(surface.isLive(frame)).toBe(true);
+  expect(surface.archive(frame,inspectionSlot)?.texture).toBeDefined();
+  expect(cache.capture).toHaveBeenLastCalledWith(inspectionSlot,frame);
+  expect(surface.isLive(frame)).toBe(false);
+});

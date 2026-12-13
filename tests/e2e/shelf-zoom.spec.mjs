@@ -57,7 +57,7 @@ test('finger-only zoom preserves book interaction, promotes textures, pans and r
   expect(errors).toEqual([]);
 });
 
-test('a finger flick coasts and a fresh touch stops it without losing the fitted viewport',async ({page})=>{
+test('a finger flick coasts and a fresh touch stops it without losing the fitted viewport',async ({page},testInfo)=>{
   test.setTimeout(90_000);
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.addInitScript(()=>localStorage.setItem('inhouse-read-shelf-plants','[]'));
@@ -68,6 +68,13 @@ test('a finger flick coasts and a fresh touch stops it without losing the fitted
   await expect.poll(async()=>Number(await canvas.getAttribute('data-inspection-zoom'))).toBeGreaterThan(1.8);
   await expect(canvas).toHaveAttribute('data-inspection-moving','false');
   const px=frame.x+120,py=frame.y+150;
+  await page.evaluate(()=>{
+    window.flickInputTrace=[];
+    for (const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture','blur']) {
+      addEventListener(type,event=>window.flickInputTrace.push({type,stamp:event.timeStamp,
+        handled:performance.now(),id:event.pointerId,x:event.clientX,y:event.clientY}),{capture:true});
+    }
+  });
   const startPan=JSON.parse(await canvas.getAttribute('data-inspection-pan'))[0],stamp=Date.now()/1000;
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',timestamp:stamp,touchPoints:[point(1,px,py)]});
   for(let i=1;i<=3;i++) {
@@ -77,7 +84,14 @@ test('a finger flick coasts and a fresh touch stops it without losing the fitted
   // Hardware timestamps keep the flick's duration independent of GPU/test-driver delays.
   const release=startPan+60;
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',timestamp:stamp+.064,touchPoints:[]});
-  await expect.poll(async()=>JSON.parse(await canvas.getAttribute('data-inspection-pan'))[0],{timeout:3000}).toBeGreaterThan(release+1);
+  try {
+    await expect.poll(async()=>JSON.parse(await canvas.getAttribute('data-inspection-pan'))[0],{timeout:3000}).toBeGreaterThan(release+1);
+  } catch (failure) {
+    const trace=await canvas.evaluate(node=>({events:window.flickInputTrace,pan:node.dataset.inspectionPan,
+      moving:node.dataset.inspectionMoving,miss:node.dataset.inspectionCacheMissReason}));
+    await testInfo.attach('flick-input-clock',{body:JSON.stringify(trace),contentType:'application/json'});
+    throw failure;
+  }
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point(1,px,py)]});
   const stopped=JSON.parse(await canvas.getAttribute('data-inspection-pan'))[0];
   await page.waitForTimeout(100);expect(JSON.parse(await canvas.getAttribute('data-inspection-pan'))[0]).toBe(stopped);
