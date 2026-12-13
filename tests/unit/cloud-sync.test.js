@@ -604,3 +604,68 @@ it('takes a newer page without replacing managed marks or reviving removed quote
  expect(after.bookmarks).toEqual([mark])
  expect(after.quotes).toEqual([])
 })
+
+describe('upload ownership across tabs', () => {
+  function lockQueue() {
+    const active = new Map()
+    return {request:vi.fn((key, run) => {
+      const current = (active.get(key) || Promise.resolve()).then(run)
+      active.set(key, current.catch(() => {}))
+      return current
+    })}
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('re-reads the shared record before a second tab uploads the same book', async () => {
+    const locks = lockQueue()
+    vi.stubGlobal('navigator', {locks})
+    const otherStore = new LibraryStore('inhouse-read-cloud-test-'+dbId)
+    const other = new CloudSync(otherStore)
+    other.setProfile({id:'account-1'})
+    try {
+      const book = await library.addOrTouch({sourceType:'local',name:'tabs.pdf',size:4,content:new Blob(['file'])})
+      let release
+      const gate = new Promise(resolve => { release = resolve })
+      drive.uploadDriveFile.mockImplementation(async () => {
+        await gate
+        return {id:'one-file', name:'tabs.pdf'}
+      })
+      const first = sync.uploadBook(book)
+      await vi.waitFor(() => expect(drive.uploadDriveFile).toHaveBeenCalledOnce())
+      const second = other.uploadBook({...book})
+      try {
+        await vi.waitFor(() => expect(locks.request).toHaveBeenCalledTimes(2))
+        expect(locks.request.mock.calls[0][0]).toBe(locks.request.mock.calls[1][0])
+      } finally { release() }
+      const saved = await Promise.all([first,second])
+      expect(saved.map(record=>record.driveFileId)).toEqual(['one-file','one-file'])
+      expect(drive.uploadDriveFile).toHaveBeenCalledOnce()
+      expect((await otherStore.get(book.id)).driveFileId).toBe('one-file')
+    } finally { other.reset(); await otherStore.close() }
+  })
+
+  it('does not send bytes if the account was reset while waiting', async () => {
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const locks = {request:vi.fn((_key, run) => gate.then(run))}
+    vi.stubGlobal('navigator', {locks})
+    const book = await library.addOrTouch({sourceType:'local',name:'logout.pdf',size:4,content:new Blob(['file'])})
+    const waiting = sync.uploadBook(book)
+    await vi.waitFor(() => expect(locks.request).toHaveBeenCalledOnce())
+    sync.reset()
+    release()
+    expect(await waiting).toBeNull()
+    expect(drive.uploadDriveFile).not.toHaveBeenCalled()
+  })
+
+  it('releases ownership on failure and permits a later retry', async () => {
+    const locks = lockQueue()
+    vi.stubGlobal('navigator', {locks})
+    const book = await library.addOrTouch({sourceType:'local',name:'retry.pdf',size:4,content:new Blob(['file'])})
+    drive.uploadDriveFile.mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce({id:'after-retry',name:'retry.pdf'})
+    await expect(sync.uploadBook(book)).rejects.toThrow('offline')
+    expect((await sync.uploadBook(book)).driveFileId).toBe('after-retry')
+    expect(locks.request).toHaveBeenCalledTimes(2)
+  })
+})

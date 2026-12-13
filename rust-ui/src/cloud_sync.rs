@@ -72,10 +72,26 @@ impl Core{
   let id=read(&book,"id")?;
   if self.uploads.has(&id){return Ok(self.uploads.get(&id));}
   let (generation,book_generation)=(self.generation.get(),self.book_generation(&id));
-  let task=start(self.clone().upload_task(book,id.clone(),generation,book_generation));
+  let task=start(self.clone().guard_upload(book,id.clone(),generation,book_generation));
   self.uploads.set(&id,&task);
   let result=settle(Ok(task.clone().into())).await;
   if self.uploads.get(&id)==JsValue::from(task){self.uploads.delete(&id);}
+  result
+ }
+ // Hold the origin-wide Web Lock through the IndexedDB patch. A waiter must
+ // re-read the actual record after acquiring it, not reuse its stale snapshot.
+ async fn guard_upload(self:Rc<Self>,book:JsValue,id:JsValue,generation:f64,book_generation:f64)->Result<JsValue,JsValue>{
+  if !get(&self.host,"withUploadLock").is_function(){
+   return self.upload_task(book,id,generation,book_generation).await;
+  }
+  let core=self.clone();
+  let key=id.clone();
+  let upload=Closure::wrap(Box::new(move||->Promise{
+   if !core.is_current(&key,book_generation,generation){return Promise::resolve(&JsValue::NULL);}
+   start(core.clone().upload_task(book.clone(),key.clone(),generation,book_generation))
+  }) as Box<dyn FnMut()->Promise>);
+  let result=settle(call(&self.host,"withUploadLock",&[&id,upload.as_ref()])).await;
+  drop(upload);
   result
  }
  async fn upload_task(self:Rc<Self>,book:JsValue,id:JsValue,generation:f64,book_generation:f64)->Result<JsValue,JsValue>{

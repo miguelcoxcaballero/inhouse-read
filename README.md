@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.33 — Una sola subida por libro entre pestañas
+
+En navegadores compatibles, dos pestañas que guardan el mismo libro coordinan la subida. La segunda vuelve a consultar la biblioteca local antes de decidir si hay que enviar el archivo. Los libros distintos pueden seguir subiendo en paralelo.
+
 ## 1.9.32 — Diagnóstico de arranque y sincronización
 
 Las pruebas de arranque ahora miden qué operaciones gráficas retrasan la estantería con la CPU normal y limitada. Las pruebas de sincronización distinguen los libros locales de las copias enviadas al Drive simulado.

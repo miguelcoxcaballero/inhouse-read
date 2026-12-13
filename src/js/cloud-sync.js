@@ -24,6 +24,13 @@ export class CloudSync {
     this.#library = library
     this.#host = {
       library, onStatus, onChange,
+      // Lock the local identity, never the filename or content hash. Other
+      // books and other origins can still upload independently.
+      get withUploadLock() {
+        const locks = globalThis.navigator?.locks
+        if (typeof locks?.request !== 'function') return undefined
+        return (id, upload) => locks.request('inhouse-read:upload:' + id, () => upload())
+      },
       getDriveProfile: (...args) => getDriveProfile(...args),
       listAllDriveBooks: (...args) => listAllDriveBooks(...args),
       uploadDriveFile: (...args) => uploadDriveFile(...args),
