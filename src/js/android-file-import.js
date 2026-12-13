@@ -48,3 +48,15 @@ export function initAndroidFileImports({ onFile, onError, onActivity, canImport 
   else cloudModule().then(begin, error => onError?.(error))
   return () => { stopped = true; importer?.stop(); importer?.free(); importer = null }
 }
+
+// A cold "Open with" is an explicit request to read. Only warm the controls
+// and their WASM. The importer still owns all reads, retries and receipts.
+export function warmPendingAndroidReader(prefetch, bridge = globalThis.InhouseBookImports) {
+  if (!bridge?.pending || !bridge.readChunk || !bridge.acknowledge || document.visibilityState === 'hidden') return
+  try {
+    const queue = JSON.parse(bridge.pending())
+    if (Array.isArray(queue) && queue.length) return prefetch()
+  } catch {
+    // The Rust importer reports bridge errors when it processes the inbox.
+  }
+}

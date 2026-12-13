@@ -285,7 +285,19 @@ test('a cold native import retains its real page while the first cover analysis 
       acknowledge:id => {window.__coldImportAcks.push(id);inbox.splice(0,1);} };
   },bytes);
   await page.goto(appUrl);
-  await expect(page.locator('.pdf-page-canvas')).toBeVisible();
+  try {
+    await expect(page.locator('.pdf-page-canvas')).toBeVisible();
+  } finally {
+    const timing=await page.evaluate(()=>({
+      observedMs:performance.now(),
+      firstShelf:document.querySelector('.ihr-bookshelf-scene')?.dataset.renderCount,
+      acknowledgements:window.__coldImportAcks.length,
+      modules:performance.getEntriesByType('resource')
+        .filter(r=>/inhouse_read_(ui|shelf)_bg|pdf-reader-|reader-experience-/.test(r.name))
+        .map(r=>[new URL(r.name).pathname.split('/').pop(),r.startTime,r.responseEnd])
+    }));
+    console.log('Cold native reader',JSON.stringify({timing,errors}));
+  }
   await page.waitForFunction(() => window.__coldImportAcks.length===1);
   await expect.poll(async () => {
     const book=await storedFixture(page);return Boolean(book?.geometryReady && book.coverBytes>0);

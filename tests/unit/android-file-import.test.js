@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import './helpers/rust-ui-ready.js'
-import { initAndroidFileImports } from '../../src/js/android-file-import.js'
+import { initAndroidFileImports, warmPendingAndroidReader } from '../../src/js/android-file-import.js'
 
 function inbox(bytes = new Uint8Array([37,80,68,70,45]), overrides = {}) {
   const entry = { id:'book-1', name:'Book.pdf', mimeType:'application/pdf', size:bytes.length, ...overrides }
@@ -129,4 +129,27 @@ describe('Android inbox clock', () => {
       }
     })
   }
+})
+
+describe('cold reader warmup', () => {
+  it('only looks at metadata for a visible pending intent', () => {
+    const bridge = inbox(), warm = vi.fn()
+    warmPendingAndroidReader(warm, bridge)
+    expect(warm).toHaveBeenCalledOnce()
+    expect(bridge.pending).toHaveBeenCalledOnce()
+    expect(bridge.readChunk).not.toHaveBeenCalled()
+    expect(bridge.acknowledge).not.toHaveBeenCalled()
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try { warmPendingAndroidReader(warm, bridge) } finally { hidden.mockRestore() }
+    expect(bridge.pending).toHaveBeenCalledOnce()
+    expect(warm).toHaveBeenCalledOnce()
+  })
+  it('leaves web, empty, incomplete and broken bridges idle', () => {
+    const warm = vi.fn(), bridge = inbox()
+    for (const candidate of [null, {}, {pending:bridge.pending}, ...[
+      () => '[]', () => '{}', () => 'invalid', () => { throw Error('unavailable') }
+    ].map(pending => ({...bridge, pending}))]) warmPendingAndroidReader(warm, candidate)
+    expect(warm).not.toHaveBeenCalled()
+    expect(bridge.pending).not.toHaveBeenCalled()
+  })
 })

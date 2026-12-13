@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.28 — Preparación del lector al abrir desde Android
+
+Si Android tiene un archivo pendiente al arrancar en primer plano, el lector empieza a cargar sus controles mientras se prepara la estantería. El importador conserva el control de los datos y de la confirmación de entrega.
+
 ## 1.9.27 — Preparación del audio en WebView
 
 El reproductor de Android prepara el conversor de compatibilidad solo cuando se necesita y lo reutiliza mientras vive el reproductor.
