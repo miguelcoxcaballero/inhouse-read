@@ -65,6 +65,23 @@ for(const [name,core]of [['UI',ui],['shelf',shelf]])it(`${name}: preserves disti
  const shared=JSON.parse(core.room_physics_for_cloud(JSON.stringify(root),records));expect(shared[2].map(r=>r[0])).toEqual(['book:drive:file-0','book:drive:file-1'])
  const local=JSON.parse(core.room_physics_for_device(JSON.stringify(shared),records));expect(local[2].map(r=>r[0])).toEqual(ids.map(id=>'book:'+id))
 })
+for(const [name,core]of [['UI',ui],['shelf',shelf]])it(`${name}: resolves all room rows with one read of each library identity`,()=>{
+ let reads=0;
+ const records=Array.from({length:64},(_,index)=>({get id(){reads++;return `local-${index}`},driveFileId:`file-${index}`}));
+ records.push({id:'local-0',driveFileId:'ambiguous'}, {id:'alternate',driveFileId:'file-0'});
+ const input=pose();
+ input[2]=Array.from({length:64},(_,index)=>{
+  const row=structuredClone(input[2][0]);row[0]=`book:local-${63-index}`;return row;
+ });
+ const shared=core.room_physics_for_cloud(JSON.stringify(input),records);
+ expect(reads).toBe(64);
+ expect(JSON.parse(shared)[2]).toHaveLength(64);
+ expect(JSON.parse(shared)[2][0][0]).toBe('book:drive:file-0');
+ reads=0;
+ const local=core.room_physics_for_device(shared,records);
+ expect(reads).toBe(64);
+ expect(JSON.parse(local)[2][0][0]).toBe('book:local-0');
+})
 for(const [name,core]of [['UI',ui],['shelf',shelf]])it(`${name}: derives appearance seeds without changing JavaScript coercion or UTF-16`,()=>{
  const old=book=>{if(!book)return '';if(book.id!=null&&book.id!=='')return String(book.id);if(book.path)return String(book.path);return `${book.title??''}|${book.author??''}`}
  for(const record of [null,undefined,false,0,'',{}, {id:0},{id:false},{id:123n},{id:Symbol('id')},{id:'a\ud800'},{id:'',path:'a/水'},{path:{toString:()=> 'path'}},{title:'Título',author:'Autor'},{title:'\ud800',author:'\ufffd'}])expect(core.book_seed_for(record)).toBe(old(record))

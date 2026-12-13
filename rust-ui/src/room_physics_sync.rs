@@ -1,6 +1,6 @@
 //! Drive uses stable file identities and metres, independent of viewport and local IDs.
 use wasm_bindgen::prelude::*;
-use js_sys::{Array,JSON};
+use js_sys::{Array,JSON,Map};
 use crate::cloud_host::*;
 
 pub const KEY:&str="inhouse-read-shelf-physics-v1";
@@ -48,16 +48,23 @@ fn convert(value:JsValue,books:JsValue,cloud:bool,shared_only:bool)->JsValue{
   // has emitted their validated, settled replacement.
   if root.get(0).as_f64()!=Some(2.0){return Ok(value.clone());}
   let rows=Array::from(&root.get(2));
-  for (index,row) in rows.iter().enumerate(){
-   let row=Array::from(&row);let name=row.get(0);
+  // Keep the exact JavaScript strings, including legacy UTF-16 identities.
+  // First match wins, as in the original row-by-row scan of library records.
+  let identities=Map::new();
+  if rows.length()!=0{
+   let local_prefix=JsValue::from_str("book:");let shared_prefix=JsValue::from_str("book:drive:");
    for book in Array::from(&books).iter(){
     let id=get(&book,"id");let drive=get(&book,"driveFileId");
     if !id.is_string()||!drive.is_string()||!drive.is_truthy(){continue;}
-    let local=call(&JsValue::from_str("book:"),"concat",&[&id])?;
-    let shared=call(&JsValue::from_str("book:drive:"),"concat",&[&drive])?;
+    let local=call(&local_prefix,"concat",&[&id])?;
+    let shared=call(&shared_prefix,"concat",&[&drive])?;
     let (from,to)=if cloud{(local,shared)}else{(shared,local)};
-    if name==from{row.set(0,to);break;}
+    if !identities.has(&from){identities.set(&from,&to);}
    }
+  }
+  for (index,row) in rows.iter().enumerate(){
+   let row=Array::from(&row);let mapped=identities.get(&row.get(0));
+   if !mapped.is_undefined(){row.set(0,mapped);}
    if cloud&&row.length()>=8{
     let base=Array::from(&row.get(2));let size=Array::from(&row.get(3));let bay=Array::from(&row.get(4));
     if base.length()!=4||size.length()!=3||bay.length()!=4{return Ok(value.clone());}
@@ -72,11 +79,12 @@ fn convert(value:JsValue,books:JsValue,cloud:bool,shared_only:bool)->JsValue{
    rows.set(index as u32,row.into());
   }
   if cloud{
-   let mut sorted:Vec<JsValue>=rows.iter().filter(|row|{
-    let key=string(&Array::from(row).get(0));!shared_only||!key.starts_with("book:")||key.starts_with("book:drive:")
+   let mut sorted:Vec<_>=rows.iter().filter_map(|row|{
+    let id=Array::from(&row).get(0);let key=string(&id);
+    (!shared_only||!key.starts_with("book:")||key.starts_with("book:drive:")).then_some((id,row))
    }).collect();
-   sorted.sort_by(|a,b|{let a=Array::from(a).get(0);let b=Array::from(b).get(0);if a.lt(&b){std::cmp::Ordering::Less}else if a.gt(&b){std::cmp::Ordering::Greater}else{std::cmp::Ordering::Equal}});
-   rows.set_length(0);for row in sorted{rows.push(&row);}
+   sorted.sort_by(|(a,_),(b,_)|{if a.lt(b){std::cmp::Ordering::Less}else if a.gt(b){std::cmp::Ordering::Greater}else{std::cmp::Ordering::Equal}});
+   rows.set_length(0);for (_,row) in sorted{rows.push(&row);}
   }
   root.set(2,rows.into());
   if cloud{
