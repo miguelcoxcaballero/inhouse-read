@@ -21,7 +21,7 @@ if (root && records) {
     try {
       const [books, frame] = await Promise.all([records, readLaunchFrame()]);
       if (!books || !frame || ended || live()) return finish();
-      const state = launchState(books), key = await launchKey(state);
+      const state = launchState(books), key = await launchKey(state, () => ended);
       if (ended || live() || !validLaunchFrame(frame, key, innerWidth, innerHeight)) return finish();
       image = new Image(); image.alt = ''; image.setAttribute('aria-hidden', 'true'); image.className = 'ihr-launch-preview';
       url = URL.createObjectURL(frame.image); image.src = url;

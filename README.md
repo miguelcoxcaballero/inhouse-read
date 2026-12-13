@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.11 — Lectura limitada de portadas al preparar la estantería
+
+La caché de inicio procesa hasta cuatro portadas a la vez. Si la escena ya está lista, interrumpe las lecturas pendientes de la vista previa. Se conserva el orden de las portadas y el formato de la clave.
+
 ## 1.9.10 — Liberación del lienzo de portada PDF
 
 El lector libera el lienzo temporal al terminar de generar una portada PDF y cuando el renderizado se cancela o falla. La portada conserva sus dimensiones y la calidad de codificación JPEG.

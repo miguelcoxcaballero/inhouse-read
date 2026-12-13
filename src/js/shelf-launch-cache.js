@@ -29,9 +29,33 @@ export function launchState(books, storage = localStorage, viewport = window, ro
   return { text:JSON.stringify([version, viewport.innerWidth, viewport.innerHeight, viewport.devicePixelRatio || 1,
     root.style.getPropertyValue('--ihr-safe-top'), root.dataset?.theme, records, settings]), covers };
 }
-export async function launchKey(state) {
+// Limit simultaneous Blob materialisation and digest jobs on large shelves.
+// Preserve input order even if reads finish out of order. An obsolete attempt
+// must reject, never return a partial key that could match a cached picture.
+export async function launchKey(state, cancelled = () => false) {
   const hash = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
-  return hash(new TextEncoder().encode(state.text + JSON.stringify(await Promise.all(state.covers.map(async blob => hash(await blob.arrayBuffer()))))));
+  const digests = new Array(state.covers.length);
+  let next = 0, failed = false;
+  function check() {
+    if (failed || cancelled()) throw new Error('Shelf preview superseded');
+  }
+  async function worker() {
+    try {
+      while (next < digests.length) {
+        check();
+        const index = next++;
+        const bytes = await state.covers[index].arrayBuffer();
+        check();
+        digests[index] = await hash(bytes);
+      }
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(4, digests.length)}, worker));
+  check();
+  return hash(new TextEncoder().encode(state.text + JSON.stringify(digests)));
 }
 function store(mode, use) {
   return new Promise((resolve, reject) => {
@@ -61,7 +85,12 @@ export function rememberLaunchFrames(root, { books, idle, isIdle, shelfModule })
   let timer = 0;
   // Saving (is the canvas settled and unused, the key, the PNG, the checks after every wait) is
   // rust-ui/src/launch_frames.rs; this keeps the observer, its timer and the store.
-  const host = { root, generation:0, stopped:false, isIdle, books, launchState, launchKey, validLaunchFrame, readLaunchFrame, writeLaunchFrame };
+  const host = { root, generation:0, stopped:false, isIdle, books, launchState,
+    launchKey(state) {
+      const generation = host.generation;
+      return launchKey(state, () => host.stopped || generation !== host.generation);
+    },
+    validLaunchFrame, readLaunchFrame, writeLaunchFrame };
   const save = revision => shelfModule().shelf_save_launch_frame(host, revision);
   const schedule = () => {
     const revision = ++host.generation; clearTimeout(timer);

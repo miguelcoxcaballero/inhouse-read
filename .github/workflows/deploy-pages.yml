@@ -48,6 +48,12 @@ jobs:
       - name: Verify Android imports and voice event ordering
         run: npx vitest run tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js tests/unit/reader-lazy-policy-wasm.test.js tests/unit/reader-experience.test.js
 
+      - name: Check shelf cache compatibility and measure 1024 synthetic covers
+        run: |
+          npx vitest run tests/unit/shelf-launch-cache.test.js tests/unit/shelf-launch-frames-rust.test.js
+          node --expose-gc scripts/launch-key.bench.mjs reference
+          node --expose-gc scripts/launch-key.bench.mjs candidate
+
       - name: Verify the compiled reader closes and reopens at the saved page
         run: |
           npx playwright install --with-deps chromium
