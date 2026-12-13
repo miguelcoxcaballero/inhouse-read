@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.30 — Comprobaciones de portadas e importación
+
+Antes de publicar se comprueba que la apertura, el cierre y el reemplazo de un libro mantienen la portada y los datos de la sesión correcta.
+
 ## 1.9.29 — Primer fotograma antes del trabajo en segundo plano
 
 La estantería espera al siguiente fotograma tras detectar que el lienzo se ha dibujado antes de liberar las tareas pendientes de arranque. Se conserva el límite de espera de ocho segundos si el navegador no consigue dibujar.

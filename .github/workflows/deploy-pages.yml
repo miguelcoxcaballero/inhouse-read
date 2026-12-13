@@ -46,7 +46,7 @@ jobs:
           echo "Artefacto de producción: $(find dist -type f | wc -l) archivos, $(du -sh dist | cut -f1)"
 
       - name: Verify Android imports and voice event ordering
-        run: npx vitest run tests/unit/idle-startup.test.js tests/unit/idle-startup-rust-handoff.test.js tests/unit/cloud-native.test.js tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/neural-voice-player.test.js tests/unit/neural-native-player.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js tests/unit/reader-lazy-policy-wasm.test.js tests/unit/reader-experience.test.js tests/unit/rust-methods-dispatch.test.js
+        run: npx vitest run tests/unit/app-cover-close-cancel.test.js tests/unit/app-cover-opening.test.js tests/unit/app-local-persistence.test.js tests/unit/idle-startup.test.js tests/unit/idle-startup-rust-handoff.test.js tests/unit/cloud-native.test.js tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/neural-voice-player.test.js tests/unit/neural-native-player.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js tests/unit/reader-lazy-policy-wasm.test.js tests/unit/reader-experience.test.js tests/unit/rust-methods-dispatch.test.js
 
       - name: Protect concurrent reading marks across Drive and direct delivery
         run: npx vitest run tests/unit/library-backup.test.js tests/unit/live-room-native.test.js tests/unit/cloud-sync.test.js tests/unit/cloud-differential.test.js

@@ -22,7 +22,17 @@ async function waitForVersion(request) {
     if (!response.ok()) throw new Error('Production HTTP ' + response.status())
     const html = await response.text()
     const main = html.match(/src="(\/inhouse-read\/assets\/main-[\w-]+\.js)"/)?.[1]
-    if (!main) throw new Error('Missing production entry module')
+    if (!main) {
+      // Retain response metadata for diagnosing a failed anonymous probe.
+      // Do not log response content, query strings or cookies.
+      const headers = response.headers()
+      console.error('Unexpected Pages response', JSON.stringify({
+        origin:new URL(response.url()).origin, status:response.status(), type:headers['content-type'],
+        chars:html.length, scripts:(html.match(/<script\b/gi) || []).length,
+        requestId:headers['x-github-request-id']
+      }))
+      throw new Error('Missing production entry module')
+    }
     // A changed launch module changes its importing bundle's hash. During
     // propagation only fetch the HTML again until its entry changes.
     if (main !== checkedMain) {
