@@ -1,0 +1,48 @@
+# Seguimiento de calidad de Inhouse Read
+
+## 2026-12-13 · referencia 1.9.0
+
+Fuente [354f7a9](https://github.com/miguelcoxcaballero/inhouse-read/commit/354f7a926f6b41957671d607275ab79a2ed79ce0). [Deploy](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/46875233649) correcto. La rama gh-pages referencia main-Ds9oebkg.js. Falta comprobar HTTPS y comportamiento público. [CI original](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/46875233670) sobre el build local, sin equivalencia física demostrada.
+
+- Vitest 9520 pasan, 6 omitidas. Playwright general 578 pasan, 3 fallan incluso al reintentar. Voces reales 318 pasan (motor 21, lectura 15, idiomas 41, Supertonic 241). No acredita naturalidad, sincronía ni autonomía.
+- Job 143439548919, native-legacy-shelf-return-contract:88. IndexedDB completó la preparación, pero no se encontró el lomo en 8 s. No llegó al cierre. Comprobar lectura inicial y montaje.
+- Job 143439548720, shelf-motion-performance:580. Texturas 34 antes y 35 al reanudar, resolución estable. Separar asignación diferida de fuga repitiendo el ciclo y registrando altas y liberaciones.
+- Mismo job, shelf-zoom:80. Tras tres movimientos de 20 px separados por 16 ms y soltar a 64 ms, pan horizontal ≈60 px, sin superar 61 en 3 s. Trazar reloj de eventos y primer cuadro de inercia en rust-ui/src/shelf_zoom.rs. No relajar aserciones.
+
+Reproducir en checkout limpio del SHA, Node 22, Python y rustup según rust-toolchain.toml. Repetir en candidato con mismo equipo, versión Chromium, trazas y orden. Conservar también fallos y reintentos.
+
+```sh
+npm ci
+npx playwright install --with-deps chromium
+npm run build
+PLAYWRIGHT_SUITE=general npx playwright test native-legacy-shelf-return-contract shelf-motion-performance shelf-zoom --grep 'el regreso nativo|mobile room stays idle|a finger flick' --workers=1 --retries=0 --repeat-each=3 --trace=on
+npm run test:unit
+for suite in engine reading languages supertonic general; do
+  PLAYWRIGHT_SUITE=$suite npx playwright test --workers=1 --retries=0 || exit 1
+done
+```
+
+## Protocolo previo a cambios de producto
+
+Primero reproducir las tres regresiones, luego gestos y voz, después apertura y memoria, persistencia concurrente y resto de pantallas. Mantener PDF, EPUB, MOBI, AZW3, FB2 y CBZ sin DRM. Conservar originales y estado, probar migración y reversión con copias. Web y Android se evalúan por separado. Mover lógica a Rust o Android solo con equivalencia y beneficio medido. No tocar vendor ni publicar APK.
+
+Por versión guardar SHA, URL, hashes y licencias del corpus, comandos, dispositivo, sistema, navegador, DPR, Hz observados, batería, temperatura y trazas sin datos privados. Alternar referencia y candidato, cinco pares por perfil tras calentamiento, arranque frío separado. Móvil modesto, móvil físico 120 Hz, tableta y escritorio. Repetir web con CPU normal y 4× limitada. Biblioteca de 1000 libros, PDF de 500 páginas con imágenes, EPUB largo y muestra de cada formato. Capturar al menos 60 s por gesto sostenido y 100 acciones discretas. P50/P95/P99 por rango más próximo, sin eliminar colas. Comparar por escenario y peor perfil, nunca mezclar hardware. Usar Perfetto FrameTimeline y presentación real en Android, trazas Chromium para diagnóstico. RAF simulado no acredita FPS.
+
+## Diez evaluaciones independientes
+
+Cada fila exige evidencia original revisable de todas sus pruebas. Cada prueba vale 100 × casos conformes / casos previstos en la matriz fijada antes de ejecutar. Puntuación de fila = mínimo de sus pruebas y perfiles sin redondear. Ausencia de trazas, casos omitidos o evidencia solo simulada para un requisito físico = NV. Sin media si falta una fila. Meta ≥95 por fila y ≥97 de media. Cualquier pérdida, corrupción, bloqueo grave o regresión crítica veta la aprobación. Exigir además el umbral de fluidez en cada interacción sostenida. No sustituir pruebas por autoevaluación.
+
+|Área|Condiciones de conformidad|Estado|
+|---|---|---|
+|Fluidez|≥99% dentro de 1000/120 ms, incluidos cuadros perdidos en el denominador, cero tareas >50 ms en scroll lento y rápido, zoom, página, transición, menú, selección y arrastre|NV|
+|Latencia|Entrada a respuesta visible P95 ≤50 ms y P99 ≤100 ms, apertura local caliente P95 ≤500 ms y arranque frío P95 ≤2 s|NV|
+|Lectura|Vídeo sin blancos ni saltos, posición y selección restauradas tras giro, cambio de fuente y cierre. Voz sin omisiones, duplicados ni audio obsoleto al cambiar página, velocidad o voz|NV|
+|Android|Trazas y pruebas nativas de gestos, archivos, restauración, audio bloqueado y trabajo en segundo plano, sin depender de la vista web en las rutas migradas|NV|
+|Energía|Medidor físico, brillo y red fijos, 20 min por reposo, lectura y voz. Sin aumento de julios frente al control más allá del error instrumental, sin actividad periódica propia en reposo|NV|
+|Memoria|Pico PSS sin aumento, crecimiento residual ≤5% tras 30 aperturas y cierres, sin OOM ni recursos huérfanos bajo presión|NV|
+|Sincronización|Dos dispositivos, edición simultánea, corte, muerte de proceso y reconexión. Convergencia ≤5 s con red estable, conflictos recuperables e indicador veraz|NV|
+|Diseño|Capturas y vídeos claro/oscuro, movimiento reducido, teclado, lector de pantalla y texto 200%. Sin recortes ni cambios visuales no aprobados, contraste WCAG AA|NV|
+|Arquitectura|Build limpio, pruebas de contratos y equivalencia, límites de módulos documentados, verificación de vendor y compatibilidad de datos|NV|
+|Fiabilidad|Unitarias, E2E, voces y comprobaciones públicas sin fallos, omisiones ni reintentos. Archivos originales idénticos por hash|NV|
+
+En cada ciclo añadir problema, causa confirmada, cambio, mediciones emparejadas, evidencia, regresiones, decisión, versión y comprobación pública. Las entradas de diagnóstico no son versiones de producto.
