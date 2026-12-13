@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.18 — Guardado y densidad de la sala 3D
+
+Al guardar o compartir una sala, la estantería resuelve una sola vez la identidad de cada libro. Las pantallas táctiles anchas conservan la densidad de pantalla cuando el trackpad es el puntero principal.
+
 ## 1.9.17 — Compatibilidad de listas vacías
 
 Los libros sin marcadores ni citas mantienen el formato de sincronización anterior. Al borrar la última anotación se conserva el registro de su retirada para que una copia antigua no la restaure.

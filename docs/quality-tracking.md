@@ -233,6 +233,10 @@ La 1.9.14 superó la comprobación de PDF y EPUB en Chromium sobre Pages. El nav
 
 Pasaron 106 pruebas unitarias dirigidas y los cinco recorridos de arranque en la compilación 1.9.15. Incluyen web a DPR 1, emulación del contenedor Android, web a DPR 3, cambio de iluminación y rechazo del PNG de baja densidad mientras WASM sigue retenido. En el arranque válido a DPR 3 volvió a mostrarse el mismo PNG de 1170 × 2349, con el primer acceso al nodo a 438,5 ms del reloj del navegador. Se comunicaron 390 × 783 píxeles CSS. El recorrido abre el libro tras entregar el control a la escena 3D. Prueba reproducible con `npx playwright test tests/e2e/shelf-launch.spec.mjs --workers=1 --retries=0`. Sin medición física de nitidez ni frecuencia de pantalla.
 
+La comprobación automática agotó su plazo de propagación. Tras completar el despliegue de Pages, la ejecución independiente recibió `main-Byc3PZUX.js` y `shelf-launch-cache-Dne-QrnY.js`. PDF móvil y EPUB de escritorio abrieron y regresaron a la estantería sin errores de página. Frente a 1.9.14, el PDF abierto y la estantería de escritorio coincidieron píxel a píxel. En la estantería móvil tras cerrar el PDF cambiaron seis píxeles. La captura móvil inicial de 1.9.15 tomó la pantalla antes del primer cuadro de la sala. El recorrido público de giro a DPR 3 agotó su límite de 30 s durante la animación, a progreso 0,9806. El lienzo del último cuadro observado tenía 1170 × 2349 píxeles. Esta ejecución queda registrada como fallo de latencia de extremo a extremo en Chromium con renderizado por software. [Publicación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49141457648) · [Propagación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49142050846).
+
+Con movimiento reducido, la ejecución pública adicional pasó en vista frontal e isométrica. El mínimo observado fue DPR 3 para 390 × 844 CSS px y 2,75048 para 393 × 852 CSS px a DPR 2,75. Se tomó un cuadro en cada orientación. La latencia del giro animado queda abierta.
+
 
 ## 1.9.16 · Separar el avance de las anotaciones
 
@@ -240,10 +244,29 @@ La 1.9.14 superó las 82 pruebas dirigidas de sincronización, incluidas las tre
 
 Reutilizar la identidad compartida que ya protege la ubicación en la estantería. Proteger solo campos ya presentes como listas, incluidas las vacías. La cuenta, los libros sin identidad compartida, la página, el historial y la lectura inicial de un campo ausente siguen la ruta existente. No fusionar por texto ni eliminar archivos. Añadir a las pruebas previas un caso unitario y un recorrido con dos bases independientes, archivo de progreso desfasado y nueva sincronización de manifiestos. Verificar los dos almacenes antes de afirmar convergencia. La interoperabilidad con clientes antiguos que solo escriben el archivo de progreso sigue sin verificar. No asignar nota.
 
+El trabajo de 1.9.16 quedó cancelado en la cola de Pages cuando se encoló la 1.9.17. El código de 1.9.17 incorpora ese cambio. [Trabajo cancelado](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49141597984).
+
 ## 1.9.17 · Compatibilidad de listas vacías
 
 Las suites completas de 1.9.14 y 1.9.15 detectaron en el escenario 3, paso 18 de cloud-differential, seis diferencias por placeClocks vacío. En ambas ejecuciones pasaron 9545 pruebas, una falló y 6 se omitieron. La prueba diferencial queda intacta y pasa a ser requisito previo de publicación. Omitir los relojes solo si tampoco hay retiradas. El nuevo caso de biblioteca contrasta una lista virgen con otra tras borrar su último elemento. No se toca la información ya guardada.
 
-## Densidad con pantalla táctil y trackpad
+## 1.9.18 · Estado físico y densidad táctil
+
+### Densidad con pantalla táctil y trackpad
 
 Con Chromium emulando 760 × 560 CSS px a DPR 2,25, el `pointer` principal era fino y `any-pointer` indicaba un puntero grueso disponible. La referencia 1.9.15 presentó el primer fotograma de la sala a DPR 2. El candidato conserva al menos DPR 2,25 en el primer cuadro y en cada muestra durante el giro hacia la vista isométrica. El primer ensayo usó los mismos módulos WASM de 1.9.15 para aislar el cambio web. Reproducir con `npx playwright test tests/e2e/shelf-zoom.spec.mjs --grep 'primary pointer is fine'`. Falta comprobar una tableta física.
+
+### Resolución de identidades del estado físico de la sala
+
+Cada pose buscaba su libro desde el principio de la lista. En el caso de 64 libros, los módulos de interfaz y estantería leían el identificador 2080 veces. El candidato lee los 64 una vez, conserva el primer resultado ante duplicados y mantiene las identidades UTF-16. La geometría, los formatos antiguos y el orden del estado publicado conservan sus contratos. Pasaron 62 unitarias dirigidas.
+
+Cinco parejas con el orden alternado, usando el WASM de producción en Node 24. Medianas y máximos en ms. La referencia es 1.9.15. Candidato basado en 1.9.17. Coincidieron todos los bytes al convertir el estado de ida y vuelta, incluido el SHA-256 del formato portátil. Comando `node scripts/perf/measure-room-identity.mjs RUTA_REFERENCIA RUTA_CANDIDATO` después de compilar ambos.
+
+|Libros|Mediana al convertir a Drive|Mediana al adaptar a otro dispositivo|Máximos respectivos|
+|---|---:|---:|---:|
+|1|0,139 → 0,178|0,059 → 0,098|0,166 → 1,152 / 0,133 → 0,472|
+|36|3,956 → 0,695|2,184 → 0,354|4,471 → 0,985 / 2,911 → 0,587|
+|160|35,017 → 1,401|35,979 → 0,924|36,979 → 1,802 / 38,357 → 2,188|
+|1000|1587,685 → 8,742|1453,493 → 6,207|1613,004 → 30,326 / 1573,108 → 22,731|
+
+La serie mide la conversión de identidades y coordenadas. Falta cronometrar el ciclo completo de persistencia, transferencia e instalación del estado en hardware físico. Las colas de mil libros aún superan el presupuesto de 8,33 ms en este ensayo.
