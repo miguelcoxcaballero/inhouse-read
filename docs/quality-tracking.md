@@ -369,6 +369,8 @@ El despliegue de Pages de 1.9.22 terminó 15 min y 2 s después del inicio de su
 
 La 1.9.22 se verificó en el dominio de producción con `main-r1rAS1Ey.js` y `shelf-launch-cache-DRt_abRf.js`. PDF en móvil y EPUB en escritorio abrieron y cerraron sin errores de página.
 
+La 1.9.23 se verificó en producción con `main-Cn14_22I.js` y `shelf-launch-cache-lKb1f8ZE.js`. El verificador oficial y la ejecución independiente abrieron y cerraron un PDF móvil y un EPUB de escritorio sin errores de página. [Verificación oficial](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49153702375/job/151211915162) · [Propagación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49155484125).
+
 Sobre el build final 1.9.24, Chromium volvió a comprobar los movimientos simultáneos. El tercer perfil recuperó las dos poses del manifiesto con sus coordenadas exactas. El recorrido de ida y vuelta entre la vista frontal y la isométrica conservó el mismo canvas con DPR ≥3 y sus dimensiones físicas, sin copias de textura durante la vuelta a la vista frontal.
 
 En un par adicional con las mismas entradas y el mismo equipo, se midió primero el candidato y después el control. Con la corrección, los repintados bajaron de 33 a 4 y las composiciones subieron de 4 a 33 en el paneo de 36 muestras. P50 y P95 bajaron de 41,5 y 133,4 ms a 2,4 y 98,8 ms. El P99 pasó de 185,5 a 426,9 ms en ese par. Los callbacks dentro del presupuesto pasaron de 17/50 a 36/48. El límite de 8,33 ms sigue sin acreditarse.
@@ -399,3 +401,5 @@ El observador del primer cuadro sustituye la consulta recurrente de 100 ms. En J
 ### Comprobación de conexiones en directo
 
 Dos versiones del WASM, ejecutadas con un reloj simulado durante un minuto, comprobaron una conexión activa 31 y 16 veces. Los mensajes de comprobación bajaron de 31 a cero con tráfico activo y de 31 a 15 cuando el otro lector estaba conectado y en reposo. En el ensayo sin respuesta, la detección pasó de 14 000 a 12 001 ms. Pasaron 82 pruebas de protocolo y almacenamiento directo. Reproducir con `node scripts/perf/measure-room-health.mjs RUTA_BASE RUTA_CANDIDATA`. Falta comparar la energía medida en un móvil.
+
+La compilación integrada pasó 185 pruebas unitarias, incluidos los 70 escenarios diferenciales. Pasaron cuatro recorridos de Chromium. Una vista móvil y otra de escritorio compartieron el movimiento, colocación, color y avance, recuperaron el enlace tras cerrarlo y conservaron el avance de los libros abiertos. El mensaje de movimiento observado llegó en 1 ms dentro del mismo equipo y el cambio visible del arrastre tardó 4 573 ms de reloj de pared con GPU por software. El avance y las citas se verificaron con Drive simulado. Los recorridos sin conexión borraron la caché HTTP, reabrieron un PDF y un EPUB mediante el servicio sin conexión y conservaron sus SHA-256, sin copias en Drive ni errores de página.
