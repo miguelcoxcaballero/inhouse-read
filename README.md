@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.13 — Continuidad al pasar páginas PDF
+
+La página anterior permanece visible mientras se prepara la siguiente, con el texto seleccionable alineado con su imagen. El lector libera los lienzos de páginas descartadas y evita reiniciar dos veces el mismo lienzo en el tema de papel.
+
 ## 1.9.12 — Paneo a densidad nativa
 
 Al desplazar la estantería ampliada, cada nueva imagen incluye un margen que se reutiliza en los movimientos siguientes. La imagen se mantiene en el lienzo a la resolución de pantalla.

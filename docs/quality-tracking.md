@@ -152,6 +152,10 @@ El cálculo de la clave abría todos los Blob de portada simultáneamente. En V8
 
 Medición en dos procesos Node 22 independientes con 1024 Blob de 64 KiB, calentamiento de 8 portadas, 5 pasadas y GC antes de cada una. Ejecutar node --expose-gc scripts/launch-key.bench.mjs reference y repetir con candidate. Comparar clave, tiempos y máximo RSS del proceso en KiB, que incluye Vite y los datos de entrada. Restaurar los dos módulos shelf-launch desde 22cc3c0 si se altera alguna clave o se confirma una regresión.
 
+## 1.9.11 · comprobación de publicación
+
+El verificador automático agotó el plazo de propagación. Cuando Pages sirvió `main-D3Q7XyFm.js` y la caché `shelf-launch-cache-Do2UmJBi.js` de la 1.9.11, se abrieron y cerraron un PDF móvil y un EPUB de escritorio en perfiles nuevos de Chromium, ambos sin errores de página. [Verificación inicial](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49133744412) · [Publicación de Pages](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49136039922).
+
 ## 1.9.12 · paneo ampliado a densidad nativa
 
 La referencia 1.9.8 hace tres composiciones y trece renderizados completos en dieciséis desplazamientos de 18 px a DPR 3. Agotado el margen de 64 px, el render móvil descartaba la imagen reutilizable y seguía renderizando hasta soltar. Una captura al rebasar el margen redujo los renderizados de 13 a 3. En una comparación de 16 callbacks con CPU limitada 4× y Chromium SwiftShader, el P50 bajó de 12,4 a 3,7 ms y el máximo subió de 24,5 a 49,9 ms. Ese primer candidato no se publicó. Dos imágenes intermedias de 1170 × 2058 px mostraron un error medio RGB inferior a 0,016 sobre 255. La diferencia máxima en un canal fue 16.
@@ -175,3 +179,15 @@ En producción 1.9.9, a 390 × 844 CSS px, DPR 3 y CPU limitada 4×, la primera 
 En una recarga tras preparar la misma biblioteca sintética, Chromium con SwiftShader y CPU limitada 4× dio 10 172 ms hasta el primer cuadro de escena en 1.9.10 y 7012 ms en el candidato. El perfil atribuyó 3204 y 3219 ms respectivamente a `getProgramParameter`. Una repetición instrumentada del candidato dio 10 124 ms hasta el primer cuadro, de los que 2722,7 ms se emplearon en 34 consultas `ACTIVE_UNIFORMS`. El tiempo incluye la espera que introduce el controlador en esa llamada. Estos datos localizan un coste en el perfil software, con dispersión alta, y no acreditan una mejora de arranque ni latencia física.
 
 Reproducir con `PERF_SPEC=startup PERF_ROUNDS=1 PERF_BOOKS=36 PERF_THROTTLE=4 PERF_TRACE_SHADER=1 PERF_OUT=/tmp/read-startup.json npx playwright test -c scripts/perf/scene-frame.config.mjs`, apuntando `PERF_DIST` al build evaluado. El perfil JSON incluye los enums de WebGL para contrastar `ACTIVE_UNIFORMS` (35718) y `ACTIVE_ATTRIBUTES` (35721).
+
+### Continuidad al pasar una página física de PDF
+
+En 1.9.12, con el corpus ilustrado de 500 páginas, los seis avances muestreados mostraron transparencia y blanco antes de que terminara el dibujo. El candidato conserva el lienzo y el texto anteriores montados hasta que los nuevos estén listos. Después libera los píxeles de la página anterior. La cancelación, el avance rápido y el cierre liberan el lienzo de destino descartado. El PDF en papel también evita reiniciar el mismo lienzo dos veces por eje.
+
+Con `IHR_READER_CPU=4 IHR_READER_TURNS=6 IHR_READER_PIXELS=1 node scripts/perf/measure-pdf-reader.mjs URL VERSION`, Chromium 153 con CPU limitada 4× y DPR 3 leyó un píxel dentro de la foto repetida. La referencia obtuvo 32 muestras, de las que 10 fueron transparentes, 9 blancas y 13 del color final. Las 40 muestras del candidato conservaron RGBA (238, 93, 2, 255). La mediana hasta el cambio de página en el DOM fue 173,9 → 137,0 ms y el máximo 195,2 → 246,5 ms. Es una pareja corta con lecturas de píxeles y sin medición de pantalla ni de memoria de GPU. La consistencia de las colas permanece sin verificar.
+
+La primera prueba táctil del candidato registró un desplazamiento residual de −70,86 px tras el avance. El nodo nuevo había copiado la transformación temporal del gesto anterior. La preparación de la página elimina ese estilo y la pista de composición al clonar las superficies. El recorrido original pasó con las mismas aserciones en la compilación 1.9.13. Pasaron 83 pruebas unitarias, incluida la comparación diferencial de 150 sesiones. En el candidato anterior pasaron nueve recorridos de orden de lectura, narración y fidelidad de imágenes.
+
+### Incidencia de marcadores y citas concurrentes en 1.9.12
+
+Dos almacenes IndexedDB independientes parten del mismo libro. Cada uno añade un marcador y una cita sin ver lo que hizo el otro. Tras sincronizar A → B → A con manifiestos Drive simulados, los dos almacenes terminan sin el marcador ni la cita de A. La prueba de entrega directa pone en cola el marcador de A mientras B añade otro y quita el original. Tras intercambiar sus capturas, ambos terminan con el marcador de B y pierden el de A, sin lecturas ni escrituras de Drive en esa fase. El registro compartido decide actualmente sobre la lista entera. La incidencia queda abierta hasta verificar una convergencia que conserve las altas concurrentes y respete la retirada explícita.
