@@ -208,6 +208,8 @@ La primera prueba táctil del candidato registró un desplazamiento residual de 
 
 La compilación 1.9.13 repitió los seis avances con 37 lecturas del mismo color y cero errores. En dos pares de doce avances con el orden alternado y sin lecturas de píxeles, P50 de referencia → candidato fue 240,1 → 232,0 ms y 249,7 → 121,9 ms. P95/P99 fue 342,6 → 486,5 ms y 468,5 → 170,2 ms. Estas rondas no confirman una mejora de cola. El recorrido de doble pulsación en cerrar y reapertura en la página guardada pasó con la compilación 1.9.13.
 
+La verificación automática de la 1.9.13 agotó su plazo de propagación. Una vez servidos `main-B9sef61A.js` y `shelf-launch-cache-Cz5yRwOc.js`, la comprobación independiente abrió y cerró un PDF móvil y un EPUB de escritorio sin errores de página. [Trabajo de publicación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49137956977) · [Propagación de Pages](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49139327748).
+
 ### Incidencia de marcadores y citas concurrentes en 1.9.12
 
 Dos almacenes IndexedDB independientes parten del mismo libro. Cada uno añade un marcador y una cita sin ver lo que hizo el otro. Tras sincronizar A → B → A con manifiestos Drive simulados, los dos almacenes terminan sin el marcador ni la cita de A. La prueba de entrega directa pone en cola el marcador de A mientras B añade otro y quita el original. Tras intercambiar sus capturas, ambos terminan con el marcador de B y pierden el de A, sin lecturas ni escrituras de Drive en esa fase. El registro compartido decide actualmente sobre la lista entera. La incidencia queda abierta hasta verificar una convergencia que conserve las altas concurrentes y respete la retirada explícita.
