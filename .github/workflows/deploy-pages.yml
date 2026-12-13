@@ -65,6 +65,7 @@ jobs:
 
           npx playwright test tests/e2e/rust-cloud-startup.spec.mjs tests/e2e/cold-reader-return-readiness.spec.mjs --workers=1 --retries=0
           npx playwright test tests/e2e/reader-return-canvas.spec.mjs -g 'adaptive-native' --workers=1 --retries=0
+          npx playwright test tests/e2e/shelf-startup-profile.spec.mjs --workers=1 --retries=0
           node scripts/pcm-encoding.bench.mjs
           npx playwright test tests/e2e/shelf-zoom.spec.mjs -g 'a finger flick|reuses the full-density framebuffer' --workers=1 --retries=0
 

@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.32 — Diagnóstico de arranque y sincronización
+
+Las pruebas de arranque ahora miden qué operaciones gráficas retrasan la estantería con la CPU normal y limitada. Las pruebas de sincronización distinguen los libros locales de las copias enviadas al Drive simulado.
+
 ## 1.9.31 — Apertura en paralelo de PDF
 
 Al elegir un PDF en el selector o recibir los bytes desde Android, el lector puede descargar el motor PDF mientras se preparan los controles. La comprobación de los primeros bytes del libro sigue decidiendo qué lector se usará.

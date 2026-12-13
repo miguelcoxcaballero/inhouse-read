@@ -24,7 +24,27 @@ test('two devices show different books being moved at the same time', async ({br
   try {
     const first = await device(390,844);
     await seedShelf(first);
-    await expect.poll(()=>drive.manifests().some(snapshot=>snapshot.books.length===6),{timeout:60_000}).toBe(true);
+    try {
+      await expect.poll(()=>drive.manifests().some(snapshot=>snapshot.books.length===6),{timeout:60_000}).toBe(true);
+    } catch (failure) {
+      // Only the synthetic Drive and the fixture's own local IDs.
+      const ids = await first.evaluate(()=>new Promise((resolve,reject)=>{
+        const request=indexedDB.open('inhouse-read')
+        request.onerror=()=>reject(request.error)
+        request.onsuccess=()=>{
+          const db=request.result
+          const books=db.transaction('books').objectStore('books').getAll()
+          books.onsuccess=()=>resolve(books.result.map(b=>[b.id,b.driveFileId]))
+          books.onerror=()=>reject(books.error)
+          db.close()
+        }
+      })).catch(()=>null)
+      console.error('First shelf manifest mismatch',JSON.stringify({
+        ids,errors,counts:drive.manifests().map(m=>m.books.length),
+        files:[...drive.files.values()].filter(f=>f.mimeType==='application/pdf').map(f=>[f.id,f.md5Checksum])
+      }))
+      throw failure
+    }
     const second = await device(1000,900);
     await second.goto('/inhouse-read/');
     await expect(second.locator('.ihr-spine')).toHaveCount(6,{timeout:SYNCED_FIRST_SHELF});
