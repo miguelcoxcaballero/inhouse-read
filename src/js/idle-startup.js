@@ -51,6 +51,15 @@ export function shelfPresented() {
   if (cached) return cached
   return state.presented = new Promise(resolve => {
     const started = performance.now()
+    const view = ownerDocument.defaultView
+    let observer, watchdog
+    const finish = ready => {
+      observer?.disconnect()
+      clearTimeout(watchdog)
+      view?.removeEventListener('pagehide', pageHidden)
+      resolve(ready)
+    }
+    const pageHidden = event => { if (!event.persisted) finish(false) }
     const check = () => {
       // A discarded document cannot present a frame or own startup tasks.
       const result = getRustShelf()?.startup_presented_check(ownerDocument, started) ?? (() => {
@@ -58,10 +67,20 @@ export function shelfPresented() {
         const canvas = ownerDocument.querySelector('canvas.ihr-bookshelf-scene')
         return Number(canvas?.dataset.renderCount) > 0 || performance.now() - started > 8000 ? 1 : 0
       })()
-      if (result) return resolve(result > 0)
-      setTimeout(check, 100)
+      if (result) finish(result > 0)
+      return result !== 0
     }
-    check()
+    if (check()) return
+    // Both the JS bootstrap and the adopted Rust policy watch the same DOM
+    // frame. Keep one fallback deadline for a room that cannot use WebGL.
+    if (view?.MutationObserver) {
+      observer = new view.MutationObserver(check)
+      observer.observe(ownerDocument.getElementById('bookshelf-root') || ownerDocument, {
+        childList:true, subtree:true, attributes:true, attributeFilter:['data-render-count']
+      })
+    }
+    view?.addEventListener('pagehide', pageHidden)
+    watchdog = setTimeout(() => finish(globalThis.document === ownerDocument), 8000)
   })
 }
 
