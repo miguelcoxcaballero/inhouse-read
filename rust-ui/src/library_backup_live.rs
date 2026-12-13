@@ -68,8 +68,12 @@ impl Core{
    let target=slot(&books,&string(&id));let values=self.metadata(&book)?;set(&values,"visible",&JsValue::TRUE);
    for(field,value)in entries(&values){
     if !dirty.has(&field.clone().into()){continue;}
-    let remote=get(&get(&get(&pending,"books"),&string(&id)),&field);
     let joined=get(&target,&field);
+    let edits=crate::reading_place_delta::pending(&book,&field);
+    if let Some(registered)=places::journal(&field,&joined,&value,&edits,&self.device){
+     set(&target,&field,&registered);self.room_fields.borrow_mut().insert((string(&id),field),next);continue;
+    }
+    let remote=get(&get(&get(&pending,"books"),&string(&id)),&field);
     // A queued snapshot has not been shown to the reader. A missing item
     // there cannot be a local deletion until the edit has been observed.
     let old=if places::handles(&field)&&remote.is_truthy(){

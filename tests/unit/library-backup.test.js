@@ -410,6 +410,53 @@ it('sends an atomic reading position directly without waiting for Drive and keep
  expect([drive.readDriveLibrarySnapshots.mock.calls.length,drive.writeDriveLibrarySnapshot.mock.calls.length]).toEqual(before)
  await b.backup.receiveSnapshot('account',forward);expect((await b.library.get(remote.id)).progressFraction).toBe(.23)
 })
+
+it('preserves a committed reader edit when a peer arrives before the local capture callback',async()=>{
+ const a=device(),source=await add(a);await a.sync();const b=device();await b.sync();const [copy]=await b.library.listAll()
+ const quoteA={id:'a',text:'Quote from page four',fraction:.9,locator:{kind:'pdf-page',value:4}}
+ const quoteB={id:'b',text:'Quote from page two',fraction:.3,locator:{kind:'pdf-page',value:2}}
+ await a.library.patch(source.id,{quotes:[quoteA]},{readingPlacesBefore:{quotes:[]}})
+ a.backup.markBookChanged('account',source.id,['quotes'])
+ const fromA=await a.backup.captureRoom('account')
+ // IndexedDB completed the reader write. Its follow-up has not yet marked the room dirty.
+ await b.library.patch(copy.id,{quotes:[quoteB]},{readingPlacesBefore:{quotes:[]}})
+ await b.backup.receiveSnapshot('account',fromA)
+ const ids=async(d,book)=>(await d.library.get(book.id)).quotes.map(quote=>quote.id).sort()
+ expect(await ids(b,copy)).toEqual(['a','b'])
+ b.backup.markBookChanged('account',copy.id,['quotes'])
+ await a.backup.receiveSnapshot('account',await b.backup.captureRoom('account'))
+ expect(await ids(a,source)).toEqual(['a','b'])
+})
+
+it('preserves a pending removal and leaves a new local edit pending if it races checkpoint cleanup',async()=>{
+ const a=device(),source=await add(a)
+ const quote=(id,page)=>({id,text:`Quote ${id}`,fraction:page/10,locator:{kind:'pdf-page',value:page}})
+ const initial=quote('initial',1),peer=quote('peer',3),late=quote('late',5)
+ await a.library.patch(source.id,{quotes:[initial]});await a.sync()
+ const b=device();await b.sync();const [copy]=await b.library.listAll()
+ await a.library.patch(source.id,{quotes:[peer,initial]},{readingPlacesBefore:{quotes:[initial]}})
+ a.backup.markBookChanged('account',source.id,['quotes'])
+ const fromA=await a.backup.captureRoom('account')
+ await b.library.patch(copy.id,{quotes:[]},{readingPlacesBefore:{quotes:[initial]}})
+
+ const patch=b.library.patch.bind(b.library)
+ let raced=false
+ vi.spyOn(b.library,'patch').mockImplementation(async (id,fields,options)=>{
+  if (!raced && fields.readingPlaceEdits===null) {
+   raced=true
+   await patch(id,{quotes:[late,peer]},{readingPlacesBefore:{quotes:[peer]}})
+  }
+  return patch(id,fields,options)
+ })
+ await b.backup.receiveSnapshot('account',fromA)
+ const after=await b.library.get(copy.id)
+ expect(raced).toBe(true)
+ expect(after.quotes.map(quote=>quote.id).sort()).toEqual(['late','peer'])
+ expect(after.readingPlaceEdits.quotes.some(row=>row[0]==='q:late')).toBe(true)
+ b.backup.markBookChanged('account',copy.id,['quotes'])
+ await a.backup.receiveSnapshot('account',await b.backup.captureRoom('account'))
+ expect((await a.library.get(source.id)).quotes.map(quote=>quote.id).sort()).toEqual(['late','peer'])
+})
 it('does not republish a passive stale page with a new timestamp after a direct progress update',async()=>{
  const a=device(),original=await add(a);await a.sync();const b=device();await b.sync();const [remote]=await b.library.listAll()
  await a.library.patch(original.id,{progressFraction:.7,locator:{kind:'pdf-page',value:70},progressUpdatedAt:10000})

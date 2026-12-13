@@ -21,6 +21,7 @@ use wasm_bindgen::prelude::*;
 use js_sys::{Array,Object,Promise};
 use crate::host::{read,method,truthy,absent,call,global,set};
 use crate::cloud_host::{self,object,copy_data_entries,data_entry};
+use crate::reading_place_delta as places;
 type R<T> = Result<T,JsValue>;
 const BOOKS:&str="books";const REMOVED:&str="removed-books";
 fn s(value:&str)->JsValue{JsValue::from_str(value)}
@@ -140,12 +141,23 @@ pub fn library_patch(database:JsValue,env:JsValue,id:JsValue,patch:JsValue,optio
  let before=read(&options,"readingPlacesBefore")?;
  let patch=if truthy(&before){
   let patch=fields(&[&patch])?;
+  let edits=fields(&[&read(&existing,places::JOURNAL)?])?;
+  let edits_at=crate::host::num(&read(&existing,places::EDIT_CLOCK)?).max(0.0)+1.0;
+  let mut staged=false;
   for field in ["bookmarks","quotes"]{
    let after=read(&patch,field)?;
    if Array::is_array(&after){
-    set(&patch,field,&crate::reading_place_delta::apply_local(field,&read(&before,field)?,&after,&read(&existing,field)?)?)?;
+    let local=places::apply_local(field,&read(&before,field)?,&after,&read(&existing,field)?)?;
+    set(&patch,field,&local.values)?;
+    if truthy(&read(&existing,"driveFileId")?)&&!local.changes.is_empty(){
+     let at=crate::host::num(&now()?).max(edits_at).into();
+     set(&edits,field,&places::append_pending(&read(&edits,field)?,local.changes,&at))?;
+     set(&patch,places::EDIT_CLOCK,&at)?;
+     staged=true;
+    }
    }
   }
+  if staged{set(&patch,places::JOURNAL,&edits)?;}
   patch
  }else{patch};
  let record=fields(&[&existing,&patch,&object(&[("id",id)])])?;request(&env,method(&store,"put",&[&record])).await?;wait(Ok(completion)).await?;Ok(record)

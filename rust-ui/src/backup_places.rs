@@ -88,6 +88,10 @@ pub(super) fn merge(field: &str, a: &JsValue, b: &JsValue) -> Option<JsValue> {
         changed = true;
     }
     if !changed { return Some(lead.clone()); }
+    Some(encode(lead, &items, visible_values(&items)))
+}
+
+fn visible_values(items: &Items) -> JsValue {
     let mut visible: Vec<_> = items.iter().filter(|(_,item)| item.value.is_some()).collect();
     visible.sort_by(|(ka,a),(kb,b)| {
         if newer(&a.stamp,&b.stamp) { std::cmp::Ordering::Less }
@@ -95,6 +99,31 @@ pub(super) fn merge(field: &str, a: &JsValue, b: &JsValue) -> Option<JsValue> {
         else { ka.cmp(kb) }
     });
     let values = Array::new();
-    for (_,item) in visible { values.push(item.value.as_ref()?); }
-    Some(encode(lead, &items, values.into()))
+    for (_,item) in visible { if let Some(value) = &item.value { values.push(value); } }
+    values.into()
+}
+
+/// A local IDB transaction can finish before its room-capture callback runs.
+/// Replay the observed item changes over the incoming registers in that gap.
+pub(super) fn journal(field: &str, before: &JsValue, local: &JsValue, rows: &JsValue, device: &JsValue) -> Option<JsValue> {
+    if !handles(field) || !Array::is_array(rows) || Array::from(rows).length() == 0 { return None; }
+    let mut lead = if before.is_truthy() { before.clone() } else {
+        object(&[("value", local.clone()), ("at", 0.into()), ("device", device.clone())])
+    };
+    let mut items = decode(field, &lead)?;
+    let mut changed = false;
+    for row in Array::from(rows).iter() {
+        let row = Array::from(&row);
+        let id = row.get(0).as_string()?;
+        let at = row.get(1);
+        if !at.as_f64().is_some_and(f64::is_finite) { return None; }
+        let value = row.get(2);
+        if !value.is_null() && key(field,&value).as_deref() != Some(&id) { return None; }
+        let stamp = object(&[("at", at), ("device", device.clone())]);
+        if items.get(&id).is_some_and(|present| !newer(&stamp, &present.stamp)) { continue; }
+        if newer(&stamp, &lead) { lead = stamp.clone(); }
+        items.insert(id, Item { value: (!value.is_null()).then_some(value), stamp });
+        changed = true;
+    }
+    Some(if changed { encode(&lead, &items, visible_values(&items)) } else { lead })
 }

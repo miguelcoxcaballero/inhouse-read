@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 #[path="backup_places.rs"]mod places;
 #[path="backup_state.rs"]mod state;
 use crate::cloud_host::*;
+use crate::reading_place_delta as local_places;
 
 const META:[&str;23]=["name","title","author","format","mimeType","size","sizeBytes","pageCount","shelfOrder","addedAt","lastOpenedAt","shelfVisualId",
  "coverAppearance","coverAppearanceKey","coverUpdatedAt","driveContentChecksum",
@@ -216,6 +217,7 @@ impl Core{
    observed.set(&id,&self.metadata(&book)?);
    for (field,value) in entries(&values){
     if live{continue;}
+    if places::handles(&field)&&local_places::pending(&book,&field).is_truthy(){continue;}
     let previous=self.room_previous(&id_key,&field,get(&old,&field));
     let at=if previous.is_truthy(){js_sys::Date::now().into()}else{
      let stamped=number_or_zero(&or(get(&book,"progressUpdatedAt"),get(&book,"addedAt")));
@@ -256,9 +258,20 @@ impl Core{
   }
   self.hot_merge(&merged_books,&merged_settings);
   let applied_books=blank();let applied_settings=blank();
+  let mut committed_places=Vec::new();
   for (id,fields) in entries(&merged_books){
    self.guard(generation)?;
    let mut book=by_drive.get(&id.clone().into());
+   let mut journal_applied=false;
+   let mut journal_complete=true;
+   for field in ["bookmarks","quotes"]{
+    let edits=local_places::pending(&book,field);
+    if !edits.is_truthy(){continue;}
+    if let Some(entry)=places::journal(field,&get(&fields,field),&get(&book,field),&edits,&self.device){
+     set(&fields,field,&entry);journal_applied=true;
+    }else{journal_complete=false;}
+   }
+   let edit_clock=get(&book,local_places::EDIT_CLOCK);
    let removed=Array::from(&settle(call(&self.library,"listRemoved",&[])).await?);
    let removal=removed.iter().find(|candidate|get(candidate,"driveFileId").as_string().as_deref()==Some(id.as_str())&&get(candidate,"cloudAccountId")==account_id);
    self.guard(generation)?;
@@ -372,6 +385,7 @@ impl Core{
      Err(failure)=>{self.guard(generation)?;return Err(error_with_cause(&format!("No se pudo recuperar la portada: {}",message(&failure)),failure));}
     }
    }
+   if journal_applied&&journal_complete{committed_places.push((get(&book,"id"),edit_clock));}
    set(&applied_books,&id,&fields);
   }
   let room_records=if self.settings.iter().any(|s|s==crate::room_physics_sync::KEY){settle(call(&self.library,"listAll",&[])).await?}else{records.into()};
@@ -396,6 +410,13 @@ impl Core{
   let hot=self.hot.borrow().clone();let checkpoint=if let Some(hot)=hot{live::library_merge_checkpoint(checkpoint,hot)}else{checkpoint};
   let save=if self.hot.borrow().is_some()||live{"mergeBackupCheckpoint"}else{"saveBackupCheckpoint"};
   settle(call(&self.host,save,&[&key.into(),&checkpoint])).await?;self.guard(generation)?;
+  for (id,clock) in committed_places{
+   let core=self.clone();let guard=Closure::wrap(Box::new(move|book:JsValue|{
+    core.guard(generation).is_ok()&&get(&book,local_places::EDIT_CLOCK)==clock
+   }) as Box<dyn Fn(JsValue)->bool>);
+   settle(call(&self.library,"patch",&[&id,&object(&[(local_places::JOURNAL,JsValue::NULL)]),
+    &object(&[("ifCurrent",guard.as_ref().clone())])])).await?;drop(guard);self.guard(generation)?;
+  }
   if changed_settings.length()>0{call(&self.host,"onSettings",&[changed_settings.as_ref()])?;}
   call(&self.host,"onChange",&[])?;
   let mut own=JsValue::UNDEFINED;
