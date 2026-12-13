@@ -310,3 +310,48 @@ test('reuses the full-density framebuffer when turning to the front and back',as
   }
 });
 });
+
+test.describe('wide touch display with a primary trackpad',()=>{
+  test.use({viewport:{width:760,height:560},deviceScaleFactor:2.25,hasTouch:true,isMobile:true});
+
+  test('keeps the display density when the primary pointer is fine',async ({page},info)=>{
+    test.setTimeout(90_000);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.addInitScript(()=>{
+      const match=window.matchMedia.bind(window);
+      window.matchMedia=query=>{
+        const result=match(query);
+        if (query==='(pointer: coarse)' || query==='(any-pointer: coarse)') {
+          Object.defineProperty(result,'matches',{value:query==='(any-pointer: coarse)'});
+        }
+        return result;
+      };
+      localStorage.setItem('inhouse-read-shelf-type','baggebo');
+      localStorage.setItem('inhouse-read-shelf-view','spine');
+      localStorage.setItem('inhouse-read-shelf-plants','[]');
+    });
+    await page.goto('/');
+    const scene=page.locator('.ihr-bookshelf-scene');
+    await expect(scene).toHaveAttribute('data-native-room-presentation','true');
+    const initial=await scene.evaluate(canvas=>{
+      window.mixedPointerFrames=[];
+      const sample=()=>{
+        const room=document.querySelector('.ihr-bookshelf-native-room-canvas');
+        const rect=room?.getBoundingClientRect();
+        return {moving:canvas.dataset.animating==='true',
+          density:rect?.width&&rect?.height?Math.min(room.width/rect.width,room.height/rect.height):0};
+      };
+      new MutationObserver(()=>window.mixedPointerFrames.push(sample()))
+        .observe(canvas,{attributes:true,attributeFilter:['data-render-count']});
+      return sample();
+    });
+    expect(initial.density).toBeGreaterThanOrEqual(2.25);
+    await switchShelfView(page,'isometric');
+    await expect(scene).toHaveAttribute('data-view-progress','1',{timeout:30_000});
+    await expect(scene).toHaveAttribute('data-animating','false');
+    const frames=await page.evaluate(()=>window.mixedPointerFrames);
+    await info.attach('mixed-pointer-density',{body:JSON.stringify({initial,frames}),contentType:'application/json'});
+    expect(frames.filter(frame=>frame.moving).length).toBeGreaterThan(1);
+    expect(frames.every(frame=>frame.density>=2.25)).toBe(true);
+  });
+});

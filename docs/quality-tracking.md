@@ -240,7 +240,10 @@ La 1.9.14 superó las 82 pruebas dirigidas de sincronización, incluidas las tre
 
 Reutilizar la identidad compartida que ya protege la ubicación en la estantería. Proteger solo campos ya presentes como listas, incluidas las vacías. La cuenta, los libros sin identidad compartida, la página, el historial y la lectura inicial de un campo ausente siguen la ruta existente. No fusionar por texto ni eliminar archivos. Añadir a las pruebas previas un caso unitario y un recorrido con dos bases independientes, archivo de progreso desfasado y nueva sincronización de manifiestos. Verificar los dos almacenes antes de afirmar convergencia. La interoperabilidad con clientes antiguos que solo escriben el archivo de progreso sigue sin verificar. No asignar nota.
 
-
 ## 1.9.17 · Compatibilidad de listas vacías
 
 Las suites completas de 1.9.14 y 1.9.15 detectaron en el escenario 3, paso 18 de cloud-differential, seis diferencias por placeClocks vacío. En ambas ejecuciones pasaron 9545 pruebas, una falló y 6 se omitieron. La prueba diferencial queda intacta y pasa a ser requisito previo de publicación. Omitir los relojes solo si tampoco hay retiradas. El nuevo caso de biblioteca contrasta una lista virgen con otra tras borrar su último elemento. No se toca la información ya guardada.
+
+## Densidad con pantalla táctil y trackpad
+
+Con Chromium emulando 760 × 560 CSS px a DPR 2,25, el `pointer` principal era fino y `any-pointer` indicaba un puntero grueso disponible. La referencia 1.9.15 presentó el primer fotograma de la sala a DPR 2. El candidato conserva al menos DPR 2,25 en el primer cuadro y en cada muestra durante el giro hacia la vista isométrica. El primer ensayo usó los mismos módulos WASM de 1.9.15 para aislar el cambio web. Reproducir con `npx playwright test tests/e2e/shelf-zoom.spec.mjs --grep 'primary pointer is fine'`. Falta comprobar una tableta física.

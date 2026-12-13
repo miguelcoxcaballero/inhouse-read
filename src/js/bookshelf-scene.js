@@ -738,7 +738,9 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   const canvasWritten = { width:NaN, height:NaN };
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const coarsePointer = window.matchMedia('(pointer: coarse)');
-  const usesScreenDensity = () => renderer.isWebGLRenderer === true && (coarsePointer.matches || window.innerWidth<600);
+  const coarsePointerAvailable = window.matchMedia('(any-pointer: coarse)');
+  const usesScreenDensity = () => renderer.isWebGLRenderer === true &&
+    (coarsePointer.matches || coarsePointerAvailable.matches || window.innerWidth<600);
   bindEntries();
   // The semantic button's centre lies on one solid mesh of its model. Look that
   // mesh up by name once per model rather than walking the tree every frame.
