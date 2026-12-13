@@ -188,6 +188,8 @@ Con `IHR_READER_CPU=4 IHR_READER_TURNS=6 IHR_READER_PIXELS=1 node scripts/perf/m
 
 La primera prueba táctil del candidato registró un desplazamiento residual de −70,86 px tras el avance. El nodo nuevo había copiado la transformación temporal del gesto anterior. La preparación de la página elimina ese estilo y la pista de composición al clonar las superficies. El recorrido original pasó con las mismas aserciones en la compilación 1.9.13. Pasaron 83 pruebas unitarias, incluida la comparación diferencial de 150 sesiones. En el candidato anterior pasaron nueve recorridos de orden de lectura, narración y fidelidad de imágenes.
 
+La compilación 1.9.13 repitió los seis avances con 37 lecturas del mismo color y cero errores. En dos pares de doce avances con el orden alternado y sin lecturas de píxeles, P50 de referencia → candidato fue 240,1 → 232,0 ms y 249,7 → 121,9 ms. P95/P99 fue 342,6 → 486,5 ms y 468,5 → 170,2 ms. Estas rondas no confirman una mejora de cola.
+
 ### Incidencia de marcadores y citas concurrentes en 1.9.12
 
 Dos almacenes IndexedDB independientes parten del mismo libro. Cada uno añade un marcador y una cita sin ver lo que hizo el otro. Tras sincronizar A → B → A con manifiestos Drive simulados, los dos almacenes terminan sin el marcador ni la cita de A. La prueba de entrega directa pone en cola el marcador de A mientras B añade otro y quita el original. Tras intercambiar sus capturas, ambos terminan con el marcador de B y pierden el de A, sin lecturas ni escrituras de Drive en esa fase. El registro compartido decide actualmente sobre la lista entera. La incidencia queda abierta hasta verificar una convergencia que conserve las altas concurrentes y respete la retirada explícita.
