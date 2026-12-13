@@ -82,3 +82,51 @@ describe('Android file intent inbox', () => {
     } finally { stop() }
   })
 })
+
+describe('Android inbox clock', () => {
+  for (const initiallyHidden of [true, false]) {
+    it(`suspends ticks and drains once on return (initially hidden: ${initiallyHidden})`, async () => {
+      vi.useFakeTimers()
+      let hidden = initiallyHidden
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => hidden ? 'hidden' : 'visible')
+      const change = value => {
+        hidden = value
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+      const bridge = inbox()
+      const pending = bridge.pending.getMockImplementation()
+      bridge.pending.mockReturnValue('[]')
+      const canImport = vi.fn(() => true)
+      const onFile = vi.fn()
+      const stop = initAndroidFileImports({bridge, onFile, canImport})
+      try {
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(bridge.pending).toHaveBeenCalledTimes(initiallyHidden ? 0 : 3)
+        change(true)
+        bridge.pending.mockImplementation(pending)
+        canImport.mockClear()
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(canImport).not.toHaveBeenCalled()
+        expect(bridge.readChunk).not.toHaveBeenCalled()
+        change(false)
+        change(false)
+        await vi.advanceTimersByTimeAsync(30)
+        expect(onFile).toHaveBeenCalledOnce()
+        expect(bridge.acknowledge).toHaveBeenCalledOnce()
+        bridge.pending.mockClear()
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(bridge.pending).toHaveBeenCalledTimes(3)
+        stop()
+        change(true)
+        change(false)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(bridge.pending).toHaveBeenCalledTimes(3)
+        expect(bridge.acknowledge).toHaveBeenCalledOnce()
+      } finally {
+        stop()
+        visibility.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+  }
+})

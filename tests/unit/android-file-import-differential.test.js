@@ -61,6 +61,12 @@ async function run(init, seed) {
   }
   let release
   const options = {
+    // Match the frozen importer's uninterrupted clock for exact callback parity.
+    // The production clock has separate hidden/visible and teardown tests.
+    schedulePoll(callback, delay) {
+      const timer = setInterval(callback, delay)
+      return () => clearInterval(timer)
+    },
     bridge, pollMs: scenario.poll, canImport: () => { log.push(['canImport', allowed]); return allowed },
     onFile: async file => {
       log.push(['onFile', file.name, file.type, [...new Uint8Array(await file.arrayBuffer())]])

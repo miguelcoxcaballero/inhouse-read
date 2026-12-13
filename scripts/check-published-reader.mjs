@@ -67,6 +67,30 @@ function installCloseProbe() {
   }
 }
 
+// A compact visual index of public fixtures for CI clients without ZIP previews.
+// Decode in an isolated blank page after the measured interactions have finished.
+async function preview(browser, format, shots) {
+  const page = await browser.newPage()
+  try {
+    for (const [name, bytes] of shots) {
+      const jpeg = await page.evaluate(async png => {
+        const image = new Image()
+        image.src = 'data:image/png;base64,' + png
+        await image.decode()
+        const scale = Math.min(1, 720 / image.width, 760 / image.height)
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(image.width * scale)
+        canvas.height = Math.round(image.height * scale)
+        const ctx = canvas.getContext('2d')
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+        return canvas.toDataURL('image/jpeg', 0.75).split(',')[1]
+      }, bytes.toString('base64'))
+      for (let i=0; i<jpeg.length; i+=4096) console.log('fixture-preview',format,name,i,jpeg.slice(i,i+4096))
+    }
+  } finally { await page.close() }
+}
+
 async function check(browser, format, width, height, colorScheme) {
   const context = await browser.newContext({
     viewport: {width, height}, isMobile: width < 600, hasTouch: width < 600,
@@ -75,7 +99,11 @@ async function check(browser, format, width, height, colorScheme) {
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  const capture = name => page.screenshot({path:evidence + '/' + format + '-' + name + '.png'})
+  const shots = new Map()
+  const capture = async name => {
+    const bytes = await page.screenshot({path:evidence + '/' + format + '-' + name + '.png'})
+    shots.set(name, bytes)
+  }
   try {
     const response = await page.goto(site, {waitUntil:'domcontentloaded'})
     expect(response?.status()).toBe(200)
@@ -84,11 +112,33 @@ async function check(browser, format, width, height, colorScheme) {
     await expect(page.locator('#app-version')).toHaveText('Inhouse Read · v' + version)
     await capture('home')
     const file = format === 'pdf' ? 'tiny.pdf' : 'reading-journey.epub'
+    await page.evaluate(() => {
+      const picker = document.querySelector('#file-picker')
+      picker.addEventListener('change', () => {
+        const start = performance.now()
+        const milestones = {}
+        const mark = key => { milestones[key] ??= Math.round((performance.now()-start)*10)/10 }
+        const observer = new MutationObserver(() => {
+          if (document.body.classList.contains('is-reading')) mark('reader')
+          if (document.querySelector('.pdf-page-canvas,foliate-view')) mark('mounted')
+          if (milestones.mounted !== undefined && milestones.reader !== undefined) observer.disconnect()
+        })
+        observer.observe(document.body, {subtree:true,childList:true,attributes:true,attributeFilter:['class']})
+        window.finishOpenProbe = () => {
+          observer.disconnect()
+          mark('checked')
+          return {milestones, modules:performance.getEntriesByType('resource')
+            .filter(r => r.startTime >= start && /\/(foliate-reader|pdf-reader|paginator|epub|view)-[\w-]+\.js$/.test(r.name))
+            .map(r => [r.name.split('/').pop(), Math.round(r.startTime-start), Math.round(r.responseEnd-start)])}
+        }
+      }, {capture:true,once:true})
+    })
     const start = Date.now()
     await page.locator('#file-picker').setInputFiles('tests/e2e/fixtures/' + file)
     await expect(page.locator(format === 'pdf' ? '.pdf-page-canvas' : 'foliate-view').first()).toBeVisible({timeout:30000})
     await expect(page.locator('#reader-top-title')).not.toContainText('Abriendo libro')
     const openMs = Date.now() - start
+    const opening = await page.evaluate(() => window.finishOpenProbe())
     await capture('open')
     await page.evaluate(installCloseProbe)
     const close = Date.now()
@@ -98,13 +148,16 @@ async function check(browser, format, width, height, colorScheme) {
     await expect(page.locator('.ihr-spine')).toHaveCount(1,{timeout:30000})
     const closeMs = Date.now()-close
     const domMs = await page.evaluate(() => window.readCloseMilestones())
-    console.log(JSON.stringify({format, width, height, colorScheme, openMs, closeMs, domMs, errors}))
+    console.log(JSON.stringify({format, width, height, colorScheme, openMs, closeMs, opening, domMs, errors}))
     await capture('return')
     expect(errors).toEqual([])
   } catch (error) {
     await capture('failed').catch(()=>{})
     throw error
-  } finally { await context.close() }
+  } finally {
+    await context.close()
+    await preview(browser,format,shots).catch(error => console.warn('Preview unavailable',error.message))
+  }
 }
 
 const browser = await chromium.launch()

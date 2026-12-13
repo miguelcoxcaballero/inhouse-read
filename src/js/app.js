@@ -220,7 +220,11 @@ function showScreen(name) { return withShell(shell => shell.app_show_screen(shel
 // A count finished while the page was hidden; a page that is leaving for good withdraws its callbacks
 // (rust-ui/src/app_controller.rs).
 document.addEventListener('visibilitychange', () => withShell(shell => shell.app_length_visibility(shellHost)))
-addEventListener('pagehide', event => withShell(shell => shell.app_page_hide(shellHost, event)))
+let stopAndroidImports
+addEventListener('pagehide', event => {
+  if (!event.persisted) stopAndroidImports?.()
+  return withShell(shell => shell.app_page_hide(shellHost, event))
+})
 
 function isAndroidShell() {
   return /\bInhouseReadApp\/\d/i.test(navigator.userAgent || '')
@@ -511,7 +515,7 @@ runAfterFirstFrame([
   () => registerOfflineShell().catch(error => console.warn('No se pudo guardar la app para abrirla sin conexión:', error))
 ])
 initReadingDisplay()
-initAndroidFileImports({
+stopAndroidImports = initAndroidFileImports({
   onActivity: active => nativeImportShelfGate.setActive(active),
   canImport: () => !app.closingReader && !els.readerScreen.classList.contains('is-preparing'),
   onFile: file => withShell(shell => shell.app_import_file(shellHost, file)),

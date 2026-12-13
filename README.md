@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.7 — Importación de Android en primer plano
+
+El lector suspende la consulta periódica de libros compartidos cuando la app está oculta. Al volver, comprueba los archivos pendientes de inmediato. Al descartar la página libera el importador, salvo cuando el navegador conserva la sesión para volver atrás.
+
 ## 1.9.6 — Preparación de animaciones bajo demanda
 
 El regreso directo evita calcular las fases de animación. Si el lector necesita animar el retorno, consulta la preferencia de movimiento justo antes de prepararlo.
