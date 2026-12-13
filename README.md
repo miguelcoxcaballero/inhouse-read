@@ -2,7 +2,7 @@
 
 ## 1.9.24 — Arrastre y guardado simultáneo
 
-El arrastre reutiliza el estado de sala que ya tiene la estantería. Dos lectores pueden mover libros distintos sin perder sus posiciones y conservar las citas y marcadores que guardan al mismo tiempo.
+El arrastre reutiliza el estado de sala que ya tiene la estantería. Al mover la vista con las luces encendidas, la estantería vuelve a preparar una imagen a densidad de pantalla para el resto del gesto. Dos lectores pueden mover libros distintos sin perder sus posiciones y conservar las citas y marcadores que guardan al mismo tiempo.
 
 ## 1.9.23 — Marcas de página en la narración de Android
 
