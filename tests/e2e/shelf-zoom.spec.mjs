@@ -68,8 +68,25 @@ test('a finger flick coasts and a fresh touch stops it without losing the fitted
   await expect.poll(async()=>Number(await canvas.getAttribute('data-inspection-zoom'))).toBeGreaterThan(1.8);
   await expect(canvas).toHaveAttribute('data-inspection-moving','false');
   const px=frame.x+120,py=frame.y+150;
-  await page.evaluate(()=>{
+  await canvas.evaluate(node=>{
     window.flickInputTrace=[];
+    const threshold=JSON.parse(node.dataset.inspectionPan)[0]+61;
+    // Time the first published pose after release on the page clock, even
+    // when the next Playwright round trip is blocked behind a GPU readback.
+    window.flickPose=new Promise(resolve=>{
+      addEventListener('pointerup',event=>{
+        const finish=()=>{
+          observer.disconnect();
+          clearTimeout(timer);
+          resolve({pan:JSON.parse(node.dataset.inspectionPan)[0],ms:performance.now()-event.timeStamp});
+        };
+        const observer=new MutationObserver(()=>{
+          if(JSON.parse(node.dataset.inspectionPan)[0]>threshold)finish();
+        });
+        observer.observe(node,{attributes:true,attributeFilter:['data-inspection-pan']});
+        const timer=setTimeout(finish,3000);
+      },{once:true,capture:true});
+    });
     for (const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture','blur']) {
       addEventListener(type,event=>window.flickInputTrace.push({type,stamp:event.timeStamp,
         handled:performance.now(),id:event.pointerId,x:event.clientX,y:event.clientY}),{capture:true});
@@ -85,7 +102,10 @@ test('a finger flick coasts and a fresh touch stops it without losing the fitted
   const release=startPan+60;
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',timestamp:stamp+.064,touchPoints:[]});
   try {
-    await expect.poll(async()=>JSON.parse(await canvas.getAttribute('data-inspection-pan'))[0],{timeout:3000}).toBeGreaterThan(release+1);
+    const pose=await page.evaluate(()=>window.flickPose);
+    console.log('Shelf first coast pose',JSON.stringify(pose));
+    expect(pose.pan).toBeGreaterThan(release+1);
+    expect(pose.ms).toBeLessThanOrEqual(3000);
   } catch (failure) {
     const trace=await canvas.evaluate(node=>({events:window.flickInputTrace,pan:node.dataset.inspectionPan,
       moving:node.dataset.inspectionMoving,miss:node.dataset.inspectionCacheMissReason}));

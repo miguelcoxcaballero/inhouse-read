@@ -1,0 +1,57 @@
+// Run after npm run build and playwright install chromium. No network or audio devices.
+import { chromium } from '@playwright/test'
+import { resolve } from 'node:path'
+
+const files = new Map([
+  ['/ui.js', 'src/wasm/ui/inhouse_read_ui.js'],
+  ['/ui.wasm', 'src/wasm/ui/inhouse_read_ui_bg.wasm'],
+  ['/neural-voice/native-player.js', 'src/js/readers/neural-voice/native-player.js']
+])
+const browser = await chromium.launch()
+try {
+  const page = await browser.newPage()
+  await page.route('**/*', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/') return route.fulfill({ contentType:'text/html', body:'<!doctype html><title>PCM</title>' })
+    if (path === '/rust-ui-required.js') return route.fulfill({
+      contentType:'text/javascript', body:"import * as ui from './ui.js'; export const readerUI = () => ui"
+    })
+    if (!files.has(path)) return route.abort()
+    return route.fulfill({ path:resolve(files.get(path)), contentType:path.endsWith('wasm')?'application/wasm':'text/javascript' })
+  })
+  await page.goto('https://pcm.invalid/')
+  const results = await page.evaluate(async () => {
+    const ui = await import('/ui.js')
+    ui.initSync({module:await (await fetch('/ui.wasm')).arrayBuffer()})
+    const { NativePcmPlayer } = await import('/neural-voice/native-player.js')
+    const encode = btoa.bind(window)
+    const reference = pcm => ui.native_encode_pcm(pcm, encode)
+    const candidate = pcm => NativePcmPlayer.prototype._encodeSlice(pcm, encode)
+    const stats = []
+    for (const length of [2205, 22050, 88200]) {
+      const storage = Float32Array.from({length:length+2}, (_, i) => Math.sin(i / 31))
+      const pcm = storage.subarray(1, length+1)
+      const expected = reference(pcm)
+      const times = {reference:[], candidate:[]}
+      for (let i=-6; i<60; i++) {
+        const pair = [['reference',reference],['candidate',candidate]]
+        if (i%2) pair.reverse()
+        for (const [name, run] of pair) {
+          const start = performance.now()
+          const value = run(pcm)
+          const elapsed = performance.now()-start
+          if (value !== expected) throw Error('PCM byte mismatch at '+length)
+          if (i>=0) times[name].push(elapsed)
+        }
+      }
+      for (const [name, ms] of Object.entries(times)) {
+        ms.sort((a,b)=>a-b)
+        stats.push({length,name,n:ms.length,p50:ms[29],p95:ms[56],p99:ms[59]})
+      }
+    }
+    return {direct:typeof Uint8Array.prototype.toBase64==='function',stats}
+  })
+  console.log('PCM encoding ms', JSON.stringify(results))
+} finally {
+  await browser.close()
+}

@@ -3,6 +3,7 @@
 // The queue, the slicing at page marks and the receipts are rust-ui (neural_player.rs).
 import { readerUI as ui } from '../rust-ui-required.js'
 let epochSequence = 0
+const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
 
 export class NativePcmPlayer {
   constructor({ env = globalThis, onStart = () => {}, onEnd = () => {}, onMark = () => {}, onError = () => {} } = {}) {
@@ -27,5 +28,12 @@ export class NativePcmPlayer {
   truncateAfter(id) { ui().native_truncate_after(this, id) }
   dispose() { this.stopAll(); this.env.removeEventListener?.('inhouse-pcm', this.listener) }
   _nextEpoch() { return ++epochSequence }
+  // Rust validates the entire waveform before sending the first slice.
+  _encodeSlice(pcm, encode) {
+    if (littleEndian && typeof Uint8Array.prototype.toBase64 === 'function' && pcm.buffer instanceof ArrayBuffer) {
+      return new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength).toBase64()
+    }
+    return ui().native_encode_pcm(pcm, encode)
+  }
   _encoder() { return this.env.btoa?.bind(this.env) || globalThis.btoa }
 }

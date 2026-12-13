@@ -297,7 +297,7 @@ pub fn native_schedule(p:JsValue,id:JsValue,pcm:JsValue,sample_rate:JsValue,opti
   let ends=read(&p,"wireEnds")?;method(&ends,"set",&[&id,&n(sequence)])?;
   while num(&read(&ends,"size")?)>64.0{let first=read(&method(&method(&ends,"keys",&[])?,"next",&[])?,"value")?;method(&ends,"delete",&[&first])?;}
   let slice=method(&pcm,"subarray",&[&n(*begin),&n(stop)])?;
-  let encoded=native_encode_pcm(slice.unchecked_into(),encode.clone())?;
+  let encoded=method(&p,"_encodeSlice",&[&slice,&encode])?;
   // Contiguous slices of ONE waveform. No new synthesis, padding or fade: AudioTrack's rendered start receipt is the boundary, also screen-off.
   method(&read(&state,"bridge")?,"enqueue",&[&read(&state,"session")?,&read(&p,"epoch")?,&n(sequence),&encoded,&sample_rate,&JsValue::TRUE])?;
  }

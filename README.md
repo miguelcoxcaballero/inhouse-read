@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.25 — Envío de audio al reproductor de Android
+
+En dispositivos compatibles, la narración convierte directamente los bytes de cada fragmento al formato que recibe Android. Los WebView antiguos mantienen la conversión anterior. Se conserva la validación de la frase completa antes de reproducir el primer fragmento.
+
 ## 1.9.24 — Arrastre y guardado simultáneo
 
 El arrastre reutiliza el estado de sala que ya tiene la estantería. Al mover la vista con las luces encendidas, la estantería vuelve a preparar una imagen a densidad de pantalla para el resto del gesto. Dos lectores pueden mover libros distintos sin perder sus posiciones y conservar las citas y marcadores que guardan al mismo tiempo.

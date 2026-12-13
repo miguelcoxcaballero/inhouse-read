@@ -60,6 +60,25 @@ describe('natural Android Float32 PCM sink', () => {
     expect(seen).toEqual([[1,0], [1,45], [1,90]])
     expect(t.end).toHaveBeenCalledExactlyOnceWith(1)
   })
+  it('serializes only the validated slice on modern and legacy WebViews', () => {
+    const t = setup()
+    const samples = new Float32Array([NaN, -0, 0.125, -0.5, 0.25, Infinity])
+    const view = samples.subarray(1, 5)
+    const expected = Buffer.from(view.buffer, view.byteOffset, view.byteLength).toString('base64')
+    const original = Object.getOwnPropertyDescriptor(Uint8Array.prototype, 'toBase64')
+    const native = vi.fn(function () { return Buffer.from(this).toString('base64') })
+    try {
+      Object.defineProperty(Uint8Array.prototype, 'toBase64', {configurable:true, value:native})
+      t.player.schedule(1, view, 22050, {last:true})
+      expect(native).toHaveBeenCalledTimes(1)
+      delete Uint8Array.prototype.toBase64
+      t.player.schedule(2, view, 22050, {last:true})
+      expect(t.bridge.enqueue.mock.calls.map(args => args[3])).toEqual([expected, expected])
+    } finally {
+      if (original) Object.defineProperty(Uint8Array.prototype, 'toBase64', original)
+      else delete Uint8Array.prototype.toBase64
+    }
+  })
   it('transports the exact Float32 samples as little endian without downsampling or quantisation', () => {
     const input = new Float32Array([0, -.2, .125, 1, -.9999])
     const bytes = Buffer.from(encodePcm(input),'base64')

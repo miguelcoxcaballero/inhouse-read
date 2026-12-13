@@ -368,3 +368,12 @@ En Chromium con dos lámparas encendidas, el prototipo anterior hizo 13 repintad
 El despliegue de Pages de 1.9.22 terminó 15 min y 2 s después del inicio de su verificador. El plazo de propagación queda en 20 min para dar margen a la publicación. El aviso de los 180 s y las comprobaciones sobre la versión esperada se mantienen. [Despliegue de Pages](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49153563164).
 
 La 1.9.22 se verificó en el dominio de producción con `main-r1rAS1Ey.js` y `shelf-launch-cache-DRt_abRf.js`. PDF en móvil y EPUB en escritorio abrieron y cerraron sin errores de página.
+
+
+## 1.9.25 · Envío de audio al reproductor de Android
+
+La ruta anterior volvía a copiar el fragmento en WASM y creaba una secuencia UTF-16 y una cadena intermedia para btoa. En plataformas little-endian con Uint8Array.toBase64 se usa una vista limitada por byteOffset y byteLength. Los búferes compartidos siguen en la ruta anterior. Comparación aislada de 200 vistas con desplazamiento en V8, 1.005.000 muestras Float32 idénticas. Repetir con node scripts/pcm-encoding.bench.mjs tras el build para comparar la conversión anterior del WASM y la nueva en Chromium con 60 repeticiones por longitud. No mide síntesis ni salida física.
+
+En [el gesto de 1.9.21](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49149521933/job/151192952211) el último sondeo externo leyó 60 px, pero la traza al fallar mostró 195 px en ambos intentos. Medir la primera posición que supera el desplazamiento del dedo en más de un píxel desde pointerup con MutationObserver. Se mantienen los tres segundos máximos y el segundo toque para detener el movimiento. La publicación exige también este recorrido.
+
+En [producción 1.9.23](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49153702375/job/151211915162) se confirmó la versión a los 431 s del inicio del sondeo. Abrieron y cerraron PDF y EPUB. La suite unitaria pasó 9.564 pruebas con seis omitidas. Las tareas largas de arranque llegaron a 2.063 y 3.000 ms con renderizado por software. Las categorías siguen sin puntuación verificada.
