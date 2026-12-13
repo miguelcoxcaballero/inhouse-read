@@ -112,7 +112,8 @@ beforeEach(async () => {
   await vi.waitFor(() => expect(state.options).toBeTruthy())
   await vi.waitFor(() => expect(state.experience).toBeTruthy())
   const drive = await import('../../src/js/drive-client.js')
-  expect(drive.requestDriveAccess).toHaveBeenCalledWith({ interactive:false })
+  // Reader setup and silent Drive restoration finish independently.
+  await vi.waitFor(() => expect(drive.requestDriveAccess).toHaveBeenCalledWith({ interactive:false }))
   expect(state.connected).toBe(false)
   drive.requestDriveAccess.mockClear() // Observe only actions after the silent startup restore.
 })
