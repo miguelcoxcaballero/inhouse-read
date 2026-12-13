@@ -27,6 +27,34 @@ describe('native ONNX tensor transport',()=>{
       if(from)Object.defineProperty(Uint8Array,'fromBase64',from);else delete Uint8Array.fromBase64
     }
   })
+  it('copies every byte in the legacy decoder and rejects a wrong length',()=>{
+    const descriptor=Object.getOwnPropertyDescriptor(Uint8Array,'fromBase64')
+    Object.defineProperty(Uint8Array,'fromBase64',{configurable:true,value:undefined})
+    try {
+      const bytes=Uint8Array.from({length:131072},(_,i)=>i%256)
+      const data=encodeTensor(bytes)
+      for (const [type,width] of [['float32',4],['int64',8]]) {
+        const dims=[1,bytes.length/width]
+        const decoded=decodeTensor({type,dims,data})
+        const actual=new Uint8Array(decoded.data.buffer)
+        expect(actual.length).toBe(bytes.length)
+        expect(actual.every((value,i)=>value===bytes[i])).toBe(true)
+        expect(()=>decodeTensor({type,dims:[1],data})).toThrow('length')
+      }
+    } finally {
+      if(descriptor)Object.defineProperty(Uint8Array,'fromBase64',descriptor)
+      else delete Uint8Array.fromBase64
+    }
+  })
+  it('detaches the inference listener when startup and cleanup both fail',()=>{
+    const env=environment(),added=vi.spyOn(env,'addEventListener'),removed=vi.spyOn(env,'removeEventListener')
+    const failure=new Error('executor unavailable')
+    const bridge={getProtocol:()=>1,begin:vi.fn(()=>{throw failure}),dispose:vi.fn(()=>{throw new Error('cleanup')})}
+    expect(()=>createNativeOrt({env,bridge})).toThrow(failure)
+    expect(added).toHaveBeenCalledOnce()
+    expect(removed).toHaveBeenCalledWith('inhouse-inference',added.mock.calls[0][1])
+    expect(bridge.dispose).toHaveBeenCalledWith(bridge.begin.mock.calls[0][0])
+  })
   it('validates dimensions and types',()=>{
     expect(()=>new NativeTensor('float32',Float32Array.of(1),[2])).toThrow()
     expect(()=>new NativeTensor('int64',Float32Array.of(1),[1])).toThrow()

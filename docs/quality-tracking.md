@@ -46,3 +46,16 @@ Cada fila exige evidencia original revisable de todas sus pruebas. Cada prueba v
 |Fiabilidad|Unitarias, E2E, voces y comprobaciones públicas sin fallos, omisiones ni reintentos. Archivos originales idénticos por hash|NV|
 
 En cada ciclo añadir problema, causa confirmada, cambio, mediciones emparejadas, evidencia, regresiones, decisión, versión y comprobación pública. Las entradas de diagnóstico no son versiones de producto.
+
+## 1.9.1 · transporte de voz en WebViews sin fromBase64
+
+Referencia 354f7a9. El decodificador convertía la cadena binaria con Uint8Array.from y una llamada por carácter. El candidato reserva el búfer final y copia por índice. No afecta al códec directo, al modelo ni al contenido de los archivos.
+
+Microprueba V8 aislada con Date.now, sin fromBase64, atob identidad sobre una cadena binaria de 131072 bytes (0…255 repetido 512 veces), tipo float32 y forma [32768]. Ocho decodeTensor por lote, una ronda de calentamiento y siete alternando el orden de las versiones. Comprobar longitud y último byte tras cada llamada. Lotes en ms:
+
+- Base 91, 88, 92, 91, 95, 87, 89. Mediana 91.
+- Candidato 43, 44, 39, 44, 42, 38, 39. Mediana 42.
+
+Prueba aislada del adaptador con puente simulado: 100 fallos consecutivos de begin y dispose dejan 100 listeners en la base y 0 en el candidato. 96 comprobaciones de bytes y rechazo de longitudes erróneas por versión (dos códecs, dos tipos, doce tamaños). Pruebas de integración añadidas a tests/unit/native-ort.test.js, pendientes de CI. No mide síntesis completa, latencia audible, energía ni Android real. Sin cambios en las puntuaciones. Los tres fallos previos de estantería siguen abiertos.
+
+Para resumir una traza ver el formato en scripts/interaction-report.mjs. Ejecutar node scripts/interaction-report.mjs --self-test y node scripts/interaction-report.mjs traza.json. Las pérdidas calculadas son estimaciones, contrastar con FrameTimeline.

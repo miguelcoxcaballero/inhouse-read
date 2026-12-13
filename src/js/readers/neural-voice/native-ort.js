@@ -13,12 +13,19 @@ export function encodeTensor(data, env = globalThis) {
   for (let i=0;i<bytes.length;i+=4096) parts.push(String.fromCharCode(...bytes.subarray(i,i+4096)))
   return env.btoa(parts.join(''))
 }
+// Older WebViews return a binary string. Copy its bytes directly into the
+// final tensor buffer instead of materialising an iterable of characters.
+function binaryBytes(binary) {
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
 export function decodeTensor({type,dims,data}, env = globalThis) {
   const Constructor=constructors[type]
   if (!Constructor || !Array.isArray(dims) || dims.some(n=>!Number.isSafeInteger(n)||n<0)) throw error('Invalid native tensor')
   const bytes=typeof Uint8Array.fromBase64==='function'
     ? Uint8Array.fromBase64(data)
-    : Uint8Array.from(env.atob(data),char=>char.charCodeAt(0))
+    : binaryBytes(env.atob(data))
   if (bytes.byteLength%Constructor.BYTES_PER_ELEMENT || dims.reduce((a,b)=>a*b,1)*Constructor.BYTES_PER_ELEMENT!==bytes.byteLength) throw error('Invalid native tensor length')
   return new NativeTensor(type,new Constructor(bytes.buffer),dims)
 }
@@ -43,7 +50,13 @@ export function createNativeOrt({env=globalThis,bridge=env.InhouseInference}={})
   const state=ui().native_ort_open(env,bridge)
   state.listener=event=>ui().native_ort_event(state,event)
   env.addEventListener('inhouse-inference',state.listener)
-  bridge.begin(state.token)
+  try {
+    bridge.begin(state.token)
+  } catch (failure) {
+    // No runtime is returned to the caller, so it cannot dispose this listener.
+    try { ui().native_ort_dispose(state) } catch { /* preserve the startup error */ }
+    throw failure
+  }
   return {
     Tensor:NativeTensor,
     InferenceSession:{create:model=>ui().native_ort_create(state,model,codec,session)},

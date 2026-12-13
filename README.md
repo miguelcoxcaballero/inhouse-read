@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.1 — Transferencia de voz más rápida en WebViews antiguas
+
+El motor de voz copia los datos de inferencia en un solo búfer cuando falta el decodificador directo. Si el motor no arranca, se libera el receptor de eventos. [Mediciones y límites](docs/quality-tracking.md).
+
 ## 1.9.0 — Nuevo renderizado de la sala y arrastres simultáneos
 
 En movimiento, la estantería presenta el fotograma desde su búfer nativo.
