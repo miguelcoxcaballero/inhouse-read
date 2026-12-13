@@ -8,6 +8,8 @@ let startup;
 beforeEach(async () => {
   vi.resetModules(); vi.useFakeTimers();
   vi.stubGlobal('requestIdleCallback', undefined);
+  vi.stubGlobal('requestAnimationFrame', callback => setTimeout(callback, 16));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   document.body.innerHTML='';
   vi.doMock('../../src/js/rust-shelf.js', () => ({ getRustShelf: () => mode === 'rust' ? native : null }));
   startup=await import('../../src/js/idle-startup.js');
@@ -25,13 +27,11 @@ describe('startup tasks belong to their document', () => {
     expect(first).toBe(second); expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(7900);
     expect(timer.mock.calls.map(([,delay]) => delay)).toEqual([8000]);
-    const released = vi.fn()
-    first.then(released)
-    frame()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(released).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(20)
-    expect(released).toHaveBeenCalledOnce()
+    const finished=vi.fn(); first.then(finished);
+    frame();
+    await vi.advanceTimersByTimeAsync(15);
+    expect(finished).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
     expect(await first).toBe(true); expect(vi.getTimerCount()).toBe(0);
   });
   it('retains the original eight-second fallback when WebGL is unavailable', async () => {
@@ -40,6 +40,14 @@ describe('startup tasks belong to their document', () => {
   });
   it('cancels the frame observer and watchdog when its document is discarded', async () => {
     const pending=startup.shelfPresented(); vi.stubGlobal('document',undefined);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(await pending).toBe(false); expect(vi.getTimerCount()).toBe(0);
+  });
+  it('cancels the queued presentation when the page leaves before the next frame', async () => {
+    const pending=startup.shelfPresented();
+    frame();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(vi.getTimerCount()).toBe(2);
     window.dispatchEvent(new Event('pagehide'));
     expect(await pending).toBe(false); expect(vi.getTimerCount()).toBe(0);
   });

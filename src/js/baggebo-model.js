@@ -54,6 +54,34 @@ function createPaintTexture() {
  * the real proportions; the original has three internal shelves and a mesh top.
  * The fit, the shelf positions and the material table come from Rust (shelf_lib.rs). */
 export function createBaggebo({ width = 600 } = {}) {
+  return makeUnit(width);
+}
+
+/** Modules in one cabinet are disposed together and have identical geometry. */
+export function createBaggeboCabinet(width, positions) {
+  modelTemplate ??= unpackTemplate();
+  const geometries=modelTemplate.batches.map(cloneTemplateGeometry);
+  const cabinet=new THREE.Group();
+  const units=[];
+  cabinet.name='BAGGEBO units';
+  cabinet.userData.furniture=true;
+  for (const x of positions) {
+    const unit=makeUnit(width,geometries);
+    unit.position.x=x;
+    cabinet.add(unit);
+    units.push(unit);
+  }
+  let disposed=false;
+  cabinet.userData.disposeGeometry=()=>{
+    if (disposed) return;
+    disposed=true;
+    for (const unit of units) unit.userData.dispose();
+    for (const geometry of geometries) geometry.dispose();
+  };
+  return cabinet;
+}
+
+function makeUnit(width, sharedGeometry) {
   const shelf = needRustShelf(), layout = shelf.baggebo_layout(width, BAGGEBO_SPEC);
   const group = new THREE.Group();
   group.name = 'IKEA BAGGEBO white powder-coated steel';
@@ -67,15 +95,15 @@ export function createBaggebo({ width = 600 } = {}) {
 
   const paintTexture = createPaintTexture();
   const { paint, meshPaint, hardware, foot:footMaterial } = makeMaterials(JSON.parse(shelf.baggebo_materials()), { paint:paintTexture });
-  const geometries = [], materials = [paint, meshPaint, hardware, footMaterial];
+  const materials = [paint, meshPaint, hardware, footMaterial];
 
-  // Cache the entire finished furniture as immutable CPU data, not live GPU
-  // objects. Reopening a preview or adding another unit only copies buffers.
+  // The module cache holds immutable CPU data. A standalone unit or cabinet
+  // owns its renderer geometry and never shares it with another preview.
   modelTemplate ??= unpackTemplate();
   group.userData.parts = modelTemplate.parts.map(part => ({ ...part, bounds:part.bounds.clone() }));
-  for (const template of modelTemplate.batches) {
-    const geometry = cloneTemplateGeometry(template), material = materials[template.materialIndex];
-    geometries.push(geometry);
+  const geometries=sharedGeometry ?? modelTemplate.batches.map(cloneTemplateGeometry);
+  for (const [index, template] of modelTemplate.batches.entries()) {
+    const geometry=geometries[index], material=materials[template.materialIndex];
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = material.name;
     mesh.castShadow = true; mesh.receiveShadow = true;
@@ -86,7 +114,7 @@ export function createBaggebo({ width = 600 } = {}) {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    for (const geometry of geometries) geometry.dispose();
+    if (!sharedGeometry) for (const geometry of geometries) geometry.dispose();
     for (const material of materials) material.dispose();
     paintTexture.dispose();
   };

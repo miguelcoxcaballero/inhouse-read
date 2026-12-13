@@ -1099,7 +1099,10 @@ pub fn pdf_close(s: &JsValue) -> Result<(), JsValue> {
     if truthy(&get(s, "reflow")) { crate::pdf_reflow::clear(&get(s, "reflow"))?; }
     set(s, "renderState", &JsValue::NULL)?;
     set(s, "renderRequest", &JsValue::NULL)?;
+    set(s, "renderReady", Promise::resolve(&JsValue::UNDEFINED).as_ref())?;
     call(&get(s, "detachGestures"), "detachGestures", &[])?;
+    set(s, "detachGestures", &noop())?;
+    set(s, "onRelocate", &noop())?;
     // PDFDocumentProxy no expone destroy(): la limpieza vive en el
     // loadingTask (ver pdfjs-dist/build/pdf.mjs, PDFDocumentLoadingTask).
     let loading = get(s, "loadingTask");
@@ -1119,6 +1122,11 @@ pub fn pdf_close(s: &JsValue) -> Result<(), JsValue> {
         method(&container, "removeAttribute", &[&"aria-busy".into()])?;
         Reflect::delete_property(&get(&container, "dataset").unchecked_into::<Object>(), &"readerZoomed".into())?;
     }
+    // The return animation owns a separate snapshot. Release the live
+    // page's backing store even when the closed reader is still reachable.
+    let canvas = get(s, "canvas");
+    if truthy(&canvas) { clear_canvas(&canvas)?; }
+    for name in PAGE_ROOTS { set(s, name, &JsValue::NULL)?; }
     Ok(())
 }
 

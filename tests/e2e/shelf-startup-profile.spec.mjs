@@ -9,6 +9,12 @@ function observeStartup() {
   if (window !== window.top) return
   const sums = new Map(), slow = [], tasks = [], frames = []
   const observers = [], restore = []
+  const programQueries = new Map([
+    [0x91B1, 'COMPLETION_STATUS_KHR'],
+    [0x8B82, 'LINK_STATUS'],
+    [0x8B86, 'ACTIVE_UNIFORMS'],
+    [0x8B89, 'ACTIVE_ATTRIBUTES']
+  ])
   function collect(type, target) {
     if (!PerformanceObserver.supportedEntryTypes.includes(type)) return
     const observer = new PerformanceObserver(list => target.push(...list.getEntries()))
@@ -32,7 +38,11 @@ function observeStartup() {
           summary.count++
           summary.total += ms
           summary.max = Math.max(summary.max,ms)
-          if (ms >= 8) slow.push([name,Math.round(start),Math.round(ms),this.canvas?.width,this.canvas?.height])
+          if (ms >= 8) {
+            const row = [name,Math.round(start),Math.round(ms),this.canvas?.width,this.canvas?.height]
+            if (name === 'getProgramParameter') row.push(programQueries.get(args[1]) ?? args[1])
+            slow.push(row)
+          }
         }
       }
       restore.push(()=>{proto[name]=original})

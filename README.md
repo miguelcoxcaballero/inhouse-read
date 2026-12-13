@@ -1,5 +1,11 @@
 # inhouse read
 
+## 1.9.34 — Recuperación de subidas y estanterías de varios módulos
+
+Si Drive guarda un libro y se pierde la respuesta, al reintentar la subida Inhouse Read busca el archivo por el identificador que reservó antes de enviarlo. La reserva se conserva al cerrar la aplicación y se comprueba por cuenta y versión del archivo.
+
+Los módulos BAGGEBO de una misma estantería comparten la geometría 3D. Al cerrar un PDF se libera el lienzo de la página y se limita la espera si deja de responder el análisis del color del papel.
+
 ## 1.9.33 — Una sola subida por libro entre pestañas
 
 En navegadores compatibles, dos pestañas que guardan el mismo libro coordinan la subida. La segunda vuelve a consultar la biblioteca local antes de decidir si hay que enviar el archivo. Los libros distintos pueden seguir subiendo en paralelo.

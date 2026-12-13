@@ -18,7 +18,7 @@ import { createShelfLighting, widePenumbra } from './shelf-lighting.js';
 import { createShelfLampLighting } from './shelf-lamp-lighting.js';
 import { createShelfTrash } from './shelf-trash.js';
 import { createShelfCatalog } from './shelf-catalog.js';
-import { createBaggebo } from './baggebo-model.js';
+import { createBaggeboCabinet } from './baggebo-model.js';
 import { compilePrograms, prelinkPrograms, prepareInsertionProgramState } from './gpu-programs.js';
 import { idleSlice } from './idle-startup.js';
 import { BAGGEBO_SPEC, SHELF_SPECS, normalizeShelfType } from './shelf-types.js';
@@ -374,18 +374,12 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     let cabinet;
     const plan = roomPlan();
     const unitScale = plan[0];
-    cabinet = new THREE.Group(); cabinet.userData.furniture = true;
-    const units = [];
     if (shelfType === 'baggebo') {
-      cabinet.name = 'BAGGEBO units';
-      for (let index = 0; index < unitCount; index++) {
-        const unit = createBaggebo({ width:unitWidth });
-        unit.position.x = plan[10 + index];
-        cabinet.add(unit); units.push(unit);
-      }
-      cabinet.userData.disposeGeometry = () => { for (const unit of units) unit.userData.dispose(); };
+      cabinet = createBaggeboCabinet(unitWidth,plan.subarray(10,10+Math.ceil(unitCount)));
     } else {
+      cabinet = new THREE.Group(); cabinet.userData.furniture = true;
       cabinet.name = 'Walnut cabinet units';
+      const units = [];
       for (let index = 0; index < unitCount; index++) {
         const unit = createShelfFurniture({ width:unitWidth, height, depth, scale:unitScale, wood, backWood, darkWood,
           rows:rows.filter(row => (row.unit ?? 0) === index) });
@@ -402,11 +396,15 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // Geometry determines the shared floor: long upright ends or the last
     // shelf board can be the cabinet's lowest physical surface.
     const localBounds = new THREE.Box3();
+    const measured = new WeakSet();
     const measureLocal = (object, parentMatrix) => {
       object.updateMatrix();
       const matrix = parentMatrix.clone().multiply(object.matrix);
       if (object.geometry) {
-        object.geometry.computeBoundingBox();
+        if (!measured.has(object.geometry)) {
+          object.geometry.computeBoundingBox();
+          measured.add(object.geometry);
+        }
         localBounds.union(object.geometry.boundingBox.clone().applyMatrix4(matrix));
       }
       for (const child of object.children) measureLocal(child, matrix);

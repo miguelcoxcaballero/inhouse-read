@@ -105,8 +105,8 @@ export class LibraryStore {
   async get(id) {
     return withBookDataModule(native => native.library_get(this.#dbPromise, libraryHost, id))
   }
-  async isRemovedFromShelf(source) {
-    return withBookDataModule(native => native.library_is_removed(this.#dbPromise, libraryHost, source))
+  async isRemovedFromShelf(source, { confirmDriveUpload = false } = {}) {
+    return withBookDataModule(native => native.library_is_removed(this.#dbPromise, libraryHost, source, confirmDriveUpload))
   }
   async addOrTouch(partial, options = {}) {
     return withBookDataModule(native => native.library_add(this.#dbPromise, libraryHost, partial, options))

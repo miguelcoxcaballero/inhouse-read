@@ -153,8 +153,14 @@ async function measured(page, session, run, rate) {
   const withinBudget = sorted.filter(ms => ms <= FRAME_BUDGET_MS).length;
   const callbackBudget = { ms:FRAME_BUDGET_MS, within:withinBudget,
     fraction:sorted.length ? withinBudget / sorted.length : null };
+  // rAF timestamps measure the spacing of observed browser callbacks. They
+  // include scheduling gaps and are independent of time inside the callbacks.
+  const gaps=frames.slice(1).map((frame,index)=>frame.time-frames[index].time).sort((a,b)=>a-b);
+  const gap = percent => gaps.length ? Number(gaps[Math.ceil(percent*gaps.length)-1].toFixed(3)) : null;
+  const observedRafGapMs={samples:gaps.length,p50:gap(.5),p95:gap(.95),p99:gap(.99)};
   return { work, frames:sorted.length, medianMs:pick(.5), p90Ms:pick(.9), p50Ms:nearestRank(.5), p95Ms:nearestRank(.95), p99Ms:nearestRank(.99),
-    maxMs:pick(1), totalMs:Number(sorted.reduce((a, b) => a + b, 0).toFixed(2)), callbackBudget, profile:summarize(profile) };
+    maxMs:pick(1), totalMs:Number(sorted.reduce((a, b) => a + b, 0).toFixed(2)), callbackBudget, observedRafGapMs,
+    ...(TRACE_PAN ? {callbackTrace:frames} : {}), profile:summarize(profile) };
 }
 
 async function preparePan(page, scene) {

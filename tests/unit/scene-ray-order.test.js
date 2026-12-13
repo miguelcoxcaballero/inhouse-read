@@ -125,4 +125,24 @@ describe('visitRayHits', () => {
     scene.remove(front)
     expect(visitRayHits(raycaster, [scene], hit => hit.object).id).toBe(grid.id)
   })
+
+  it('skips plain meshes whose bounds miss while still visiting their independently placed children', () => {
+    const material = new THREE.MeshBasicMaterial()
+    const geometry = new THREE.PlaneGeometry(1,20,12,120)
+    const wall = new THREE.Mesh(geometry,material)
+    wall.position.x = 10
+    const child = new THREE.Mesh(geometry,material)
+    child.position.x = -10
+    wall.add(child)
+    wall.updateMatrixWorld(true)
+    const raycaster = new THREE.Raycaster(new THREE.Vector3(.2,.3,10),new THREE.Vector3(0,0,-1))
+    const expected = raycaster.intersectObjects([wall],true).map(key)
+    const visited = [], tested = []
+    const intersections = THREE.Mesh.prototype._computeIntersections
+    THREE.Mesh.prototype._computeIntersections = function (...args) { tested.push(this.id); return intersections.apply(this,args) }
+    try { visitRayHits(raycaster,[wall],hit => { visited.push(key(hit)) }) }
+    finally { THREE.Mesh.prototype._computeIntersections = intersections }
+    expect(visited).toEqual(expected)
+    expect(tested).toEqual([child.id])
+  })
 })

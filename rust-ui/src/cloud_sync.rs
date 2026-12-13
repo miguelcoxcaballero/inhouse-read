@@ -94,6 +94,37 @@ impl Core{
   drop(upload);
   result
  }
+ /// Reserve and commit the Drive identity before any bytes leave this device. The guarded write
+ /// lets another open tab win the reservation without starting two independent Drive creations.
+ async fn reserve_upload(self:&Rc<Self>,record:JsValue,id:&JsValue,account:&JsValue,generation:f64,book_generation:f64)->Result<(JsValue,bool),JsValue>{
+  let revision=get(&record,"contentRevision");
+  let pending=get(&record,"pendingDriveUpload");
+  if get(&pending,"id").is_truthy()&&get(&pending,"revision")==revision{
+   if get(&pending,"account")!=*account{return Err(error("Hay una subida pendiente para este libro en otra cuenta de Google."));}
+   return Ok((record,true));
+  }
+  let reserved=settle(call(&self.host,"reserveDriveFileId",&[])).await?;
+  let committed_revision=if revision.is_truthy(){revision.clone()}else{call(&self.host,"newContentRevision",&[])?};
+  let intent=object(&[("id",reserved),("account",account.clone()),("revision",committed_revision.clone())]);
+  let pending_id=get(&pending,"id");
+  let (core,book_id,against)=(self.clone(),id.clone(),revision);
+  let guard=Closure::wrap(Box::new(move|current:JsValue|->Result<JsValue,JsValue>{
+   Ok(JsValue::from_bool(core.is_current(&book_id,book_generation,generation)&&get(&current,"content").is_truthy()
+    &&get(&current,"contentRevision")==against&&!get(&current,"driveFileId").is_truthy()
+    &&get(&get(&current,"pendingDriveUpload"),"id")==pending_id))
+  }) as Box<dyn Fn(JsValue)->Result<JsValue,JsValue>>);
+  let options=object(&[("ifCurrent",guard.as_ref().clone())]);
+  let updated=settle(call(&self.library,"patch",&[id,&object(&[("pendingDriveUpload",intent),("contentRevision",committed_revision)]),&options])).await?;
+  if updated.is_truthy(){return Ok((updated,false));}
+  if !self.is_current(id,book_generation,generation){return Ok((JsValue::NULL,false));}
+  let current=settle(call(&self.library,"get",&[id])).await?;
+  let winner=get(&current,"pendingDriveUpload");
+  if get(&winner,"id").is_truthy()&&get(&winner,"revision")==get(&current,"contentRevision"){
+   if get(&winner,"account")!=*account{return Err(error("Hay una subida pendiente para este libro en otra cuenta de Google."));}
+   return Ok((current,true));
+  }
+  Ok((if get(&current,"driveFileId").is_truthy(){current}else{JsValue::NULL},false))
+ }
  async fn upload_task(self:Rc<Self>,book:JsValue,id:JsValue,generation:f64,book_generation:f64)->Result<JsValue,JsValue>{
   let account_id=self.account().await?;
   if !self.is_current(&id,book_generation,generation)||settle(call(&self.library,"isRemovedFromShelf",&[&book])).await?.is_truthy(){return Ok(JsValue::NULL);}
@@ -102,21 +133,53 @@ impl Core{
   let linked=get(&record,"cloudAccountId");
   if linked.is_truthy()&&linked!=account_id{return Err(error("Este libro está vinculado a otra cuenta de Google."));}
   if get(&record,"driveFileId").is_truthy(){return Ok(record);}
+  if !get(&record,"content").is_truthy(){return Err(error("Falta la copia local del libro. Vuelve a importarlo."));}
+  let (record,retry)=self.reserve_upload(record,&id,&account_id,generation,book_generation).await?;
+  if !record.is_truthy()||get(&record,"driveFileId").is_truthy(){return Ok(record);}
+  let intent=get(&record,"pendingDriveUpload");let reserved=get(&intent,"id");
   let content=get(&record,"content");
-  if !content.is_truthy(){return Err(error("Falta la copia local del libro. Vuelve a importarlo."));}
   let name=or(or(get(&record,"name"),get(&record,"title")),"libro".into());
   let kind=or(or(get(&record,"mimeType"),get(&content,"type")),"application/octet-stream".into());
-  let file=construct("File",&[&Array::of1(&content).into(),&name,&object(&[("type",kind)])])?;
-  let uploaded=settle(call(&self.host,"uploadDriveFile",&[&file])).await?;
+  let read_upload=||call(&self.host,"readUploadedDriveFile",&[&reserved]);
+  let mut uploaded=if retry{settle(read_upload()).await?}else{JsValue::NULL};
+  if !uploaded.is_truthy()&&self.is_current(&id,book_generation,generation){
+   let file=construct("File",&[&Array::of1(&content).into(),&name,&object(&[("type",kind)])])?;
+   uploaded=match settle(call(&self.host,"uploadDriveFile",&[&file,&object(&[("reservedId",reserved.clone())])])).await{
+    Ok(file)=>file,
+    Err(failure) if number(&get(&failure,"status"))==409.0=>{
+     let remote=settle(read_upload()).await?;if !remote.is_truthy(){return Err(failure);}remote
+    },
+    Err(failure)=>return Err(failure),
+   };
+  }
+  if !uploaded.is_truthy(){return Ok(JsValue::NULL);}
+  self.link_uploaded(&record,uploaded,account_id,generation,book_generation).await
+ }
+
+ async fn link_uploaded(self:&Rc<Self>,record:&JsValue,uploaded:JsValue,account_id:JsValue,generation:f64,book_generation:f64)->Result<JsValue,JsValue>{
+  let id=get(record,"id");
   if !self.is_current(&id,book_generation,generation){
-   settle(call(&self.library,"rememberRemovedDriveLink",&[&record,&get(&uploaded,"id"),&account_id])).await?;
+   settle(call(&self.library,"rememberRemovedDriveLink",&[record,&get(&uploaded,"id"),&account_id])).await?;
    return Ok(JsValue::NULL);
   }
   let checksum=or(get(&uploaded,"md5Checksum"),JsValue::NULL);
-  let updated=settle(call(&self.library,"patch",&[&get(&record,"id"),&object(&[
+  let revision=get(record,"contentRevision");
+  let reserved=get(&get(record,"pendingDriveUpload"),"id");
+  let (core,book_id)=(self.clone(),id.clone());
+  let guard=Closure::wrap(Box::new(move|current:JsValue|->Result<JsValue,JsValue>{
+   Ok(JsValue::from_bool(core.is_current(&book_id,book_generation,generation)&&get(&current,"contentRevision")==revision
+    &&!get(&current,"driveFileId").is_truthy()&&get(&get(&current,"pendingDriveUpload"),"id")==reserved))
+  }) as Box<dyn Fn(JsValue)->Result<JsValue,JsValue>>);
+  let updated=settle(call(&self.library,"patch",&[&id,&object(&[
    ("driveFileId",get(&uploaded,"id")),("driveFileName",get(&uploaded,"name")),
    ("driveContentChecksum",checksum.clone()),("contentDriveChecksum",checksum),
-   ("cloudAccountId",account_id),("sourceType","local".into())])])).await?;
+   ("cloudAccountId",account_id.clone()),("sourceType","local".into()),("pendingDriveUpload",JsValue::NULL)]),
+   &object(&[("ifCurrent",guard.as_ref().clone())])])).await?;
+  if !updated.is_truthy(){
+   let current=settle(call(&self.library,"get",&[&id])).await?;
+   if get(&current,"driveFileId")==get(&uploaded,"id"){return Ok(current);}
+   settle(call(&self.library,"rememberRemovedDriveLink",&[record,&get(&uploaded,"id"),&account_id])).await?;
+  }
   if updated.is_truthy(){self.changed(Some(&updated))?;}
   Ok(updated)
  }
@@ -347,9 +410,14 @@ impl Core{
   let remote_books=Array::from(&settle(call(&self.host,"listAllDriveBooks",&[])).await?);
   let local_books=Array::from(&settle(call(&self.library,"listAll",&[])).await?);
   let by_drive_id=Map::new();
+  let pending_by_drive_id=Map::new();
   for book in local_books.iter(){
    let linked=get(&book,"cloudAccountId");
    if get(&book,"driveFileId").is_truthy()&&(!linked.is_truthy()||linked==account_id){by_drive_id.set(&get(&book,"driveFileId"),&book);}
+   let pending=get(&book,"pendingDriveUpload");let reserved=get(&pending,"id");
+   if reserved.is_truthy()&&get(&pending,"account")==account_id&&get(&pending,"revision")==get(&book,"contentRevision"){
+    pending_by_drive_id.set(&reserved,&book);
+   }
   }
   let linked_books=Array::new();
   let extension=RegExp::new(r"\.(pdf|epub|mobi|azw|azw3|fb2|cbz)$","i");
@@ -358,9 +426,14 @@ impl Core{
    if generation!=self.generation.get(){return Ok(JsValue::UNDEFINED);}
    let size=number_or_zero(&get(&remote,"size"));
    let source=object(&[("driveFileId",get(&remote,"id")),("cloudAccountId",account_id.clone()),("name",get(&remote,"name")),("size",size.into())]);
-   if settle(call(&self.library,"isRemovedFromShelf",&[&source])).await?.is_truthy(){continue;}
-   let mut record=by_drive_id.get(&get(&remote,"id"));
-   if !record.is_truthy(){
+   if settle(call(&self.library,"isRemovedFromShelf",&[&source,&object(&[("confirmDriveUpload",JsValue::TRUE)])])).await?.is_truthy(){continue;}
+   let remote_id=get(&remote,"id");let mut record=by_drive_id.get(&remote_id);
+   let pending=pending_by_drive_id.get(&remote_id);
+   if !record.is_truthy()&&pending.is_truthy(){
+    // The account already contains the explicitly uploaded file. Adopt that
+    // receipt before discovery could add it as a different local book.
+    record=self.link_uploaded(&pending,remote.clone(),account_id.clone(),generation,self.book_generation(&get(&pending,"id"))).await?;
+   }else if !record.is_truthy(){
     let name=get(&remote,"name");
     let matched=call(&name,"match",&[&extension])?;
     let format=if nullish(&matched){String::new()}else{string(&call(&get(&matched,"1"),"toUpperCase",&[])?)};
@@ -383,8 +456,8 @@ impl Core{
 
   let remote_ids=Set::new(&JsValue::UNDEFINED);
   for remote in remote_books.iter(){remote_ids.add(&get(&remote,"id"));}
-  // Discovery and login are read-only for local book bytes. Only the cover's explicit upload
-  // action may create a Drive copy or link a local record.
+  // Discovery and login are read-only for local book bytes. A new Drive copy
+  // still requires the cover's explicit upload action.
   let errors=Array::new();
   // Include legacy linked records whose file was moved outside the app's Drive folder. Retain every
   // available original on this device, serially in the background; no caller's opening/return

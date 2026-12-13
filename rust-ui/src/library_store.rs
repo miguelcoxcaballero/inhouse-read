@@ -9,6 +9,7 @@
 //!   without asking for the file again or any folder API (the same on Android and desktop);
 //! - `cover?`: the rendered cover Blob, when one could be extracted;
 //! - `contentRevision?`: identity of these committed original bytes;
+//! - `pendingDriveUpload?`: local reservation for the account and committed original, until Drive is linked;
 //! - `wordCount?`, `wordCountVersion?`, `wordCountComplete?`, `wordCountContentRevision?`: the
 //!   complete extractable text across all PDF pages/spine sections, its counting convention
 //!   (independent of reader layout), whether it is complete (partial/legacy counts never
@@ -40,8 +41,14 @@ fn fields(parts:&[&JsValue])->R<JsValue>{let entries=Array::new();for part in pa
 fn complete(_env:&JsValue,transaction:&JsValue)->R<JsValue>{Ok(idb_committed(transaction)?.into())}
 fn store_at(db:&JsValue,name:&str,mode:&str)->R<JsValue>{method(&method(db,"transaction",&[&s(name),&s(mode)])?,"objectStore",&[&s(name)])}
 fn transaction(db:&JsValue)->R<JsValue>{let names=Array::new();names.push(&s(BOOKS));names.push(&s(REMOVED));method(db,"transaction",&[&names.into(),&s("readwrite")])}
+fn matches_pending_upload(removal:&JsValue,source:&JsValue)->R<bool>{
+ let pending=read(removal,"pendingDriveUpload")?;
+ let id=optional(&pending,"id")?;let account=optional(&pending,"account")?;
+ Ok(truthy(&id)&&truthy(&account)&&id==read(source,"driveFileId")?&&account==read(source,"cloudAccountId")?)
+}
 fn matches(removal:&JsValue,source:&JsValue)->R<bool>{
  if read(removal,"id")?==read(source,"id")?{return Ok(true);}
+ if matches_pending_upload(removal,source)?{return Ok(true);}
  if truthy(&read(removal,"cloudAccountId")?)&&truthy(&read(source,"cloudAccountId")?)&&read(removal,"cloudAccountId")?!=read(source,"cloudAccountId")?{return Ok(false);}
  if truthy(&read(removal,"driveFileId")?)&&truthy(&read(source,"driveFileId")?){return Ok(read(removal,"driveFileId")?==read(source,"driveFileId")?);}
  Ok(truthy(&read(removal,"name")?)&&truthy(&read(source,"name")?)&&read(removal,"name")?==read(source,"name")?&&number(&read(removal,"size")?)?==number(&read(source,"size")?)?)
@@ -61,6 +68,10 @@ fn removal_identity(source:&JsValue,previous:&JsValue)->R<JsValue>{
  if truthy(&fallback(source,&previous,"cloudAccountId")?){
   data_entry(&entries,&s("cloudAccountId"),&fallback(source,&previous,"cloudAccountId")?);
  }
+ let pending=fallback(source,&previous,"pendingDriveUpload")?;
+ if truthy(&pending)&&!truthy(&fallback(source,&previous,"driveFileId")?){
+  data_entry(&entries,&s("pendingDriveUpload"),&pending);
+ }
  let removed=read(&previous,"removedAt")?;data_entry(&entries,&s("removedAt"),&if truthy(&removed){removed}else{now()?});
  Ok(Object::from_entries(&entries.into())?.into())
 }
@@ -76,10 +87,26 @@ pub fn library_get(database:JsValue,env:JsValue,id:JsValue)->Promise{cloud_host:
  Ok(coalesce(request(&env,method(&store,"get",&[&id])).await?,JsValue::NULL))
 })}
 #[wasm_bindgen]
-pub fn library_is_removed(database:JsValue,env:JsValue,source:JsValue)->Promise{cloud_host::start(async move{
+pub fn library_is_removed(database:JsValue,env:JsValue,source:JsValue,confirm_drive_upload:bool)->Promise{cloud_host::start(async move{
  let source=if source.is_string(){object(&[("id",source)])}else{source};if !truthy(&source){return Ok(JsValue::FALSE);}
- let store=store_at(&db(&database).await?,REMOVED,"readonly")?;
+ let database=db(&database).await?;
+ let store=store_at(&database,REMOVED,"readonly")?;
  let removals=request(&env,method(&store,"getAll",&[])).await?;
+ if confirm_drive_upload{
+  for removal in Array::from(&removals).iter(){
+   if !matches_pending_upload(&removal,&source)?{continue;}
+   let store=store_at(&database,REMOVED,"readwrite")?;
+   let completion=complete(&env,&read(&store,"transaction")?)?;
+   let id=read(&removal,"id")?;
+   let latest=request(&env,method(&store,"get",&[&id])).await?;
+   if !truthy(&latest)||!matches(&latest,&source)?{wait(Ok(completion)).await?;return Ok(JsValue::FALSE);}
+   if matches_pending_upload(&latest,&source)?{
+    let confirmed=object(&[("id",id),("driveFileId",read(&source,"driveFileId")?),("cloudAccountId",read(&source,"cloudAccountId")?)]);
+    method(&store,"put",&[&removal_identity(&confirmed,&latest)?])?;
+   }
+   wait(Ok(completion)).await?;return Ok(JsValue::TRUE);
+  }
+ }
  for removal in Array::from(&removals).iter(){if matches(&removal,&source)?{return Ok(JsValue::TRUE);}}Ok(JsValue::FALSE)
 })}
 #[wasm_bindgen]
@@ -122,6 +149,15 @@ pub fn library_remove_from_shelf(database:JsValue,env:JsValue,book:JsValue,optio
  if truthy(&opts(&options,"ifAbsent",JsValue::FALSE)?)&&truthy(&record){wait(Ok(completion)).await?;return Ok(JsValue::NULL);}
  let previous=request(&env,method(&removed,"get",&[&id])).await?;
  let source=fields(&[&if book.is_object()&&!book.is_function(){book}else{Object::new().into()},&record,&object(&[("id",id.clone())])])?;
+ // Keep an unconfirmed alias for a create that might finish after removal.
+ // Only Drive discovery or a successful upload can publish its real file ID.
+ let pending=optional(&record,"pendingDriveUpload")?;
+ let reserved=optional(&pending,"id")?;
+ if truthy(&reserved)&&optional(&pending,"revision")?==optional(&record,"contentRevision")?&&!truthy(&read(&source,"driveFileId")?){
+  crate::host::set(&source,"pendingDriveUpload",&object(&[("id",reserved),("account",optional(&pending,"account")?)]))?;
+ }else{
+  crate::host::set(&source,"pendingDriveUpload",&JsValue::UNDEFINED)?;
+ }
  let removal=removal_identity(&source,&previous)?;
  if removed_at.as_f64().is_some_and(|n|n.is_finite()&&n>0.0){crate::host::set(&removal,"removedAt",&removed_at)?;}
  method(&removed,"put",&[&removal])?;method(&store,"delete",&[&id])?;wait(Ok(completion)).await?;Ok(removal)

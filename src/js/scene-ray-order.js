@@ -11,10 +11,11 @@
 // geometry's boundingBox/Sphere, which nothing guarantees to be current); three's own early outs still apply,
 // unchanged, inside each mesh's raycast. Only plain meshes are bounded; any other object (instanced, skinned,
 // morphed, lines, points, sprites, an overridden raycast) and any ray with a near plane is tested before any hit is
-// visited, exactly as the full list would.
+// visited, exactly as the full list would. A mesh whose box the ray misses contributes no candidate.
 import { Box3, Matrix4, Mesh, Ray, Vector3 } from 'three'
 
 const local = new Ray(), inverse = new Matrix4(), entry = new Vector3()
+const meshRaycast = Mesh.prototype.raycast
 // Relative margin of a bound: far above float rounding at the shelf's scale (distances ~1e4), far below any gap
 // between two surfaces a finger could tell apart.
 const MARGIN = 1e-5
@@ -35,7 +36,7 @@ function positionBox(geometry) {
 
 /** Where the ray can first meet `object`'s own triangles (0 when unknown, Infinity when it cannot). */
 function lowerBound(raycaster, object) {
-  if (!object.isMesh || object.raycast !== Mesh.prototype.raycast || object.isSkinnedMesh || object.isInstancedMesh ||
+  if (!object.isMesh || object.raycast !== meshRaycast || object.isSkinnedMesh || object.isInstancedMesh ||
     object.morphTargetInfluences?.length || object.material === undefined || raycaster.near !== 0) return 0
   const box = positionBox(object.geometry)
   if (!box) return 0
@@ -55,8 +56,10 @@ let sequence = 0
 
 function collect(raycaster, object) {
   // As Raycaster's intersect(): layers gate the object's own test, `false` stops its children.
-  const tested = object.layers.test(raycaster.layers)
-  if (tested) candidates.push({ object, order:sequence++, bound:lowerBound(raycaster, object), skipped:false })
+  if (object.layers.test(raycaster.layers)) {
+    const bound = lowerBound(raycaster, object)
+    if (bound !== Infinity) candidates.push({ object, order:sequence++, bound, skipped:false })
+  }
   for (const child of object.children) collect(raycaster, child)
 }
 

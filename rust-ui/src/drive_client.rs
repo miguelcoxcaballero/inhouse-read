@@ -337,6 +337,22 @@ impl Core{
   let kind=or(or(get(&options,"mimeType"),get(&blob,"type")),"application/octet-stream".into());
   construct("File",&[&Array::of1(&blob).into(),&name,&object(&[("type",kind)])])
  }
+ async fn reserve_file_id(self:Rc<Self>)->Result<JsValue,JsValue>{
+  let generation=self.generation.get();
+  let result=self.json(&format!("{DRIVE_FILES_URL}/generateIds?count=1&space=drive"),&object(&[]),generation).await?;
+  let id=get(&get(&result,"ids"),"0");
+  if id.as_string().is_some_and(|id|!id.is_empty()){Ok(id)}else{Err(error("Google Drive no devolvió un identificador de archivo."))}
+ }
+ async fn read_uploaded_file(self:Rc<Self>,file_id:JsValue)->Result<JsValue,JsValue>{
+  let generation=self.generation.get();
+  let endpoint=format!("{DRIVE_FILES_URL}/{}?{FILE_FIELDS},trashed",encode_uri_component(&file_id));
+  match self.json(&endpoint,&object(&[]),generation).await{
+   Ok(file) if get(&file,"id")==file_id&&!get(&file,"trashed").is_truthy()=>Ok(file),
+   Ok(_)=>Err(error("El archivo de la subida anterior ya no está disponible en Drive.")),
+   Err(failure) if number(&get(&failure,"status"))==404.0=>Ok(JsValue::NULL),
+   Err(failure)=>Err(failure),
+  }
+ }
  async fn upload(self:Rc<Self>,file:JsValue,options:JsValue,generation:f64)->Result<JsValue,JsValue>{
   self.require(generation)?;
   let drive_file_id=get(&options,"driveFileId");
@@ -347,6 +363,8 @@ impl Core{
   self.require(generation)?;
   let name=get(&options,"name");
   let metadata=object(&[("name",if name.is_undefined(){get(&file,"name")}else{name})]);
+  let reserved_id=get(&options,"reservedId");
+  if !drive_file_id.is_truthy()&&reserved_id.is_truthy(){set(&metadata,"id",&reserved_id);}
   if folder.is_truthy(){set(&metadata,"parents",&Array::of1(&folder).into());}
   let app_properties=get(&options,"appProperties");if app_properties.is_object(){set(&metadata,"appProperties",&app_properties);}
   let mime=or(get(&file,"type"),"application/octet-stream".into());
@@ -449,6 +467,10 @@ impl RustDriveClient{
  pub fn get_drive_profile(&self)->Promise{let core=self.core.clone();start(async move{core.profile().await})}
  #[wasm_bindgen(js_name=downloadDriveFile)]
  pub fn download_drive_file(&self,file_id:JsValue,options:JsValue)->Promise{let core=self.core.clone();start(async move{core.download(file_id,options).await})}
+ #[wasm_bindgen(js_name=reserveDriveFileId)]
+ pub fn reserve_drive_file_id(&self)->Promise{let core=self.core.clone();start(async move{core.reserve_file_id().await})}
+ #[wasm_bindgen(js_name=readUploadedDriveFile)]
+ pub fn read_uploaded_drive_file(&self,file_id:JsValue)->Promise{let core=self.core.clone();start(async move{core.read_uploaded_file(file_id).await})}
  #[wasm_bindgen(js_name=uploadDriveFile)]
  pub fn upload_drive_file(&self,file:JsValue,options:JsValue)->Promise{
   let core=self.core.clone();let generation=core.generation.get();

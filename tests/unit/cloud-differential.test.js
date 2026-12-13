@@ -10,6 +10,7 @@ import './helpers/rust-ui-ready.js'
 // content), every localStorage entry, every checkpoint, every result, error and notification.
 vi.mock('../../src/js/drive-client.js', () => ({
   getDriveProfile: vi.fn(), listAllDriveBooks: vi.fn(), uploadDriveFile: vi.fn(), downloadDriveFile: vi.fn(),
+  reserveDriveFileId: vi.fn(), readUploadedDriveFile: vi.fn(),
   readDriveProgress: vi.fn(), writeDriveProgress: vi.fn(), readDriveLibrarySnapshots: vi.fn(),
   writeDriveLibrarySnapshot: vi.fn(), uploadDriveCover: vi.fn()
 }))
@@ -49,14 +50,18 @@ async function plain(value) {
   if (Array.isArray(value)) return Promise.all(value.map(plain))
   if (value && typeof value === 'object') {
     const result = {}
-    for (const key of Object.keys(value).sort()) result[key] = await plain(value[key])
+    for (const key of Object.keys(value).sort()) {
+      // The reference has no local receipt. Files, progress and manifests
+      // are still compared in full, including the IDs that Drive returns.
+      if (key !== 'pendingDriveUpload') result[key] = await plain(value[key])
+    }
     return result
   }
   return value
 }
 
 async function makeWorld(kind, scenario) {
-  const world = { kind, scenario, files: new Map(), snapshots: new Map(), progress: new Map(), checkpoints: new Map(),
+  const world = { kind, scenario, files: new Map(), snapshots: new Map(), progress: new Map(), checkpoints: new Map(), reservations: new Map(),
     log: [], clock: 5000, uuid: 0, devices: [], failures: {}, events: [] }
   bind(world)
   const Cloud = kind === 'reference' ? ReferenceCloudSync : CloudSync
@@ -95,11 +100,25 @@ function bind(world) {
     const id = stateFileId || `manifest-${snapshot.deviceId}`
     world.snapshots.set(snapshot.deviceId, structuredClone({ ...snapshot, stateFileId: id })); return { id }
   })
-  drive.uploadDriveFile.mockImplementation(async file => {
+  // Use the fixture's original sequential identity for committed files.
+  // The HTTP adapter tests verify that actual Drive receives the reserved ID.
+  drive.reserveDriveFileId.mockImplementation(async () => {
+    const id = `reservation-${world.reservations.size}`
+    world.reservations.set(id, null)
+    return id
+  })
+  drive.readUploadedDriveFile.mockImplementation(async id => {
+    expect(world.reservations.has(id)).toBe(true)
+    return world.reservations.get(id)
+  })
+  drive.uploadDriveFile.mockImplementation(async (file, { reservedId } = {}) => {
+    if (world.kind !== 'reference') expect(world.reservations.get(reservedId)).toBeNull()
     await note('uploadFile', file); fail('upload')
     const id = `file-${world.files.size}`
     world.files.set(id, { file, id, name: file.name, mimeType: file.type, size: file.size, md5Checksum: world.files.size % 2 ? 'a'.repeat(32) : undefined })
-    return { id, name: file.name, md5Checksum: world.files.get(id).md5Checksum }
+    const receipt = { id, name: file.name, md5Checksum: world.files.get(id).md5Checksum }
+    if (reservedId) world.reservations.set(reservedId, receipt)
+    return receipt
   })
   drive.uploadDriveCover.mockImplementation(async (file, name) => {
     await note('uploadCover', file, name); fail('cover')
@@ -166,7 +185,7 @@ async function perform(world, op) {
     switch (op.kind) {
       case 'add':
         await device.library.addOrTouch({ sourceType: 'local', name: `book-${op.d % 5}.epub`, title: TITLES[op.d % 3], author: op.b < .5 ? 'Writer' : undefined,
-          mimeType: 'application/epub+zip', size: 8, content: new NodeBlob([`original-${op.d % 5}`]), shelfOrder: op.d % 7,
+          mimeType: 'application/epub+zip', size: 8, content: new NodeBlob([`original-${op.d % 5}`]), contentRevision: `local-${op.d}`, shelfOrder: op.d % 7,
           progressFraction: op.b > .7 ? op.c : 0, progressUpdatedAt: op.b > .7 ? 100 + op.d : undefined, addedAt: 50 + op.d,
           ...(op.c < .5 ? { cover: new NodeBlob([`cover-${op.d}`], { type: 'image/png' }), coverUpdatedAt: 10 + op.d } : {}) },
           { restoreRemoved: op.c > .9 })

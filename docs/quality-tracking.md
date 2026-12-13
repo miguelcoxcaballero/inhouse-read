@@ -373,6 +373,8 @@ La comprobación oficial y una ejecución independiente de la 1.9.24 en producci
 
 Frente a 1.9.23, las tres capturas de escritorio del recorrido EPUB y el PDF abierto coincidieron píxel a píxel. Tras cerrar el PDF, 318 199 de 329 160 píxeles coincidieron. Las diferencias se concentraron en el primer libro y sus bordes, con una media de 0,397 sobre 255. La captura inicial de 1.9.23 mostró el cuadro provisional y la de 1.9.24 mostró la sala ya pintada. La comparación visual de arranque requiere igualar ese punto de captura.
 
+El grupo 6/6 de la suite completa de 1.9.24 pasó 84 pruebas y falló el recorrido de inercia en ambos intentos. El sondeo se quedó en 60 px hasta vencer los tres segundos y la traza posterior mostró 195 px. La prueba adoptada en 1.9.25 observa la primera posición publicada desde el fin del toque y mantiene el mismo límite. En la compilación local final de 1.9.26, ese recorrido detectó 72,33 px a los 100,6 ms y comprobó que un segundo toque detiene el movimiento. [Suite de 1.9.24](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49155464220/job/151211849029).
+
 Sobre el build final 1.9.24, Chromium volvió a comprobar los movimientos simultáneos. El tercer perfil recuperó las dos poses del manifiesto con sus coordenadas exactas. El recorrido de ida y vuelta entre la vista frontal y la isométrica conservó el mismo canvas con DPR ≥3 y sus dimensiones físicas, sin copias de textura durante la vuelta a la vista frontal.
 
 En un par adicional con las mismas entradas y el mismo equipo, se midió primero el candidato y después el control. Con la corrección, los repintados bajaron de 33 a 4 y las composiciones subieron de 4 a 33 en el paneo de 36 muestras. P50 y P95 bajaron de 41,5 y 133,4 ms a 2,4 y 98,8 ms. El P99 pasó de 185,5 a 426,9 ms en ese par. Los callbacks dentro del presupuesto pasaron de 17/50 a 36/48. El límite de 8,33 ms sigue sin acreditarse.
@@ -415,6 +417,8 @@ La candidata versionada reconstruyó los módulos WASM de interfaz, estantería 
 El comprobador de codificación PCM actualizado pasó 60 repeticiones por longitud con vistas desplazadas y salida idéntica en Chromium. Para 88 200 muestras, la mediana de la conversión aislada pasó de 7 a 0,1 ms y el P99 de 27,4 a 0,6 ms. Para 2 205 muestras, el P99 pasó de 0,3 a 1,7 ms. La salida acústica de Android requiere su propia medición.
 
 La compilación final pasó seis recorridos de Chromium. Dos comprobaron la colaboración y la reconexión entre lectores, dos la reapertura sin red de PDF y EPUB, y dos la inercia táctil y el uso del framebuffer a densidad nativa durante el giro. Los cuatro recorridos de MOBI, AZW3, FB2 y CBZ se ejecutaron sobre esa misma compilación.
+
+GitHub Pages publicó `2226a89`. La [verificación oficial](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49160594066/job/151236292387) y la ejecución independiente abrieron y cerraron PDF y EPUB en HTTPS con el módulo `main-CqfpLsZC.js` y la caché `shelf-launch-cache-D017dmxy.js`. Las seis capturas emparejadas coinciden píxel a píxel con 1.9.25. La [suite unitaria general](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49160594081/job/151228306872) pasó 9 580 casos, omitió seis y falló en el orden de arranque. La [prueba de navegador de ese orden](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49160594081/job/151228307182) también falló dos veces. El diagnóstico y la corrección se registran en 1.9.28.
 
 
 ## 1.9.27 · Preparación del audio en WebView
@@ -464,3 +468,57 @@ Ejecutar tras el build `npx playwright test tests/e2e/shelf-startup-profile.spec
 El mapa de tareas pendientes solo protegía una instancia. La biblioteca compartida se consultaba antes del envío y se actualizaba después, dejando una ventana para dos solicitudes. En un modelo de 100 pares concurrentes se observaron 200 envíos sin exclusión y 100 con ella. Usar Web Locks por identidad local durante la comprobación, el envío y la actualización de IndexedDB. Mantener el comportamiento previo si la API no está disponible. Conservar generación y cancelación ante cambio de cuenta. Verificar dos conexiones de almacenamiento con WASM, reintento tras error, cancelación en cola y dos pestañas de Chromium con un bloqueo previo y Drive simulado. No cubre el cierre del proceso entre la aceptación remota y la escritura local ni dispositivos distintos.
 
 [Perfil 1.9.32](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49173894414/job/151270822218). En Chromium 153 con CPU ×1 y ×4 se observaron 609 y 782 ms acumulados en getProgramParameter. Primer envío a 2.024 y 4.270 ms, segunda devolución de animación a 4.388 y 5.918 ms. Las consultas de programas solo explican parte del coste. Las mediciones no certifican la frecuencia del panel.
+
+## Ensayo descartado · Margen de paneo en la dirección del gesto
+
+Cuando el dedo cruza el borde del mosaico a zoom fijo, el nuevo cuadro dedica más del mismo margen a la dirección del gesto y conserva espacio para volver atrás. El tamaño del framebuffer y la densidad siguen siendo los mismos. El recorte de presentación, la proyección del mosaico y sus exportaciones usan los desplazamientos de cada eje. Pasaron 36 unitarias, incluidas 5.000 ubicaciones de mosaico comparadas con la proyección de referencia.
+
+En dos builds de Chromium con el mismo WASM y dos lámparas encendidas, la referencia centrada repintó 3 veces en 16 muestras táctiles y compuso las otras 13. El candidato hizo 2 repintados y 14 composiciones. El DPR mínimo fue 3 y hubo cero copias de textura en ambos recorridos. Reproducir con `npx playwright test tests/e2e/shelf-zoom.spec.mjs --grep 'reuses new full-density tiles' --workers=1`.
+
+El recorrido de 120 muestras con varios cambios de dirección pasó de 9 a 10 repintados completos. El P99 de callbacks subió de 180,7 a 300,1 ms y la fracción dentro de 8,33 ms bajó del 88,0 al 79,2 %. En el primer cambio de dirección, el margen orientado agotó sus píxeles tras retroceder 25,4 px CSS. Se conserva el margen centrado en el producto. Repetir con `PERF_DPR=3 PERF_BOOKS=12 PERF_THROTTLE=4 PERF_SCENARIOS=pan PERF_ROUNDS=1 PERF_FRAMES=120 PERF_TRACE_PAN=1` usando el perfil de estantería.
+
+## Candidato · Selección al tocar la estantería
+
+Cuando un rayo sale por el fondo o por un hueco, la búsqueda seguía probando los triángulos de mallas cuyas cajas ya había descartado. La prueba reprodujo un rayo que cruza la esfera de una malla alta sin entrar en su caja y sigue alcanzando el hijo visible. El candidato conserva el hijo y se salta los triángulos de la malla descartada. Las mallas con selección propia conservan su prueba normal.
+
+En Node 22, con 32 mallas densas y 160 lomos sintéticos, cinco rondas alternadas de 120 rayos mantuvieron el mismo objeto, distancia e índice de cara para cada acierto. Las medianas por ronda de P50, P95 y P99 pasaron de 12,38, 39,47 y 57,31 ms a 0,034, 0,081 y 0,141 ms. Este ensayo aísla la consulta en un caso con muchas cajas descartadas. Pasaron 12 pruebas, incluida la comparación con el orden original de Three para 480 rayos. Reproducir con `node scripts/perf/measure-ray-misses.mjs RUTA_BASE RUTA_CANDIDATA`. Queda medir la latencia táctil del recorrido completo.
+
+## Candidato · Liberación del lienzo de PDF al cerrar
+
+La referencia quitaba el lienzo visible del documento y lo retenía en el lector cerrado. La prueba a DPR 3 conservó un lienzo de 1 170 × 1 755 hasta la siguiente apertura o la recolección del objeto. Ahora el cierre libera el búfer al retirar el lienzo y suelta las referencias de la página. La animación conserva su propia copia de los píxeles.
+
+Pasaron 83 pruebas unitarias, incluidas las de portadas que terminan después de cerrar, páginas preparadas para narración y reapertura en la página guardada. Pasaron tres recorridos de Chromium con PDF real, incluidos el retorno por WebGL, el de respaldo y el doble toque de cierre. Ambos retornos preservaron la instantánea sin una segunda copia para la transición. Falta comparar la memoria residual a lo largo de 30 aperturas y cierres con el mismo corpus.
+
+## Candidato Drive · Reintentos de una subida aceptada
+
+Chromium con el adaptador HTTP de Drive reprodujo dos originales (`drive-5` y `drive-6`) en 1.9.18 después de guardar el primer archivo, cortar la respuesta y recargar la app. El candidato conserva el id reservado en IndexedDB antes de enviar bytes. Tras arrancar de nuevo, el mismo caso conserva una sola copia y el identificador local original, y compara el SHA-256 local y remoto con el PDF de prueba. Pasó en 16,7 s de tiempo de recorrido. Reproducir con `npx playwright test tests/e2e/drive-library-restore.spec.mjs --grep 'upload reply is lost' --workers=1`.
+
+El candidato confirma una reserva retirada solo si Drive devuelve el id para la misma cuenta. Una reserva sin confirmar se guarda como alias local. Las 134 unitarias, incluidos los 70 escenarios diferenciales, cubren reservas, reintentos, actualización de contenido y el id en HTTP multipart y reanudable. El escenario diferencial conserva las comparaciones de archivos, progreso y manifiestos y excluye del oráculo legacy solo la reserva local que el cliente anterior no tenía. No se escribieron archivos en cuentas reales durante estas pruebas.
+
+En tres pruebas repetidas con la compilación 1.9.26, dos pasaron y una mostró siete lomos en el segundo navegador con seis libros de origen. La traza muestra una solicitud de subida interrumpida por la navegación y dos ids de Drive para `motion-0.pdf`. El segundo navegador recibió el id sin metadatos de biblioteca como «Motion-0». El ensayo determinista corta la respuesta de Drive tras aceptar los bytes y comprueba la recuperación del mismo id al reiniciar.
+
+## Candidato · Cierre de PDF, subidas reintentables y publicación web
+
+### Muestreo opcional del papel durante el cierre
+
+La referencia se queda esperando indefinidamente si el Worker acepta la tarea y su respuesta se pierde. La prueba unitaria reproduce la espera. El candidato libera el Worker al vencer el plazo de un segundo y usa el mismo muestreo local. Pasaron 48 unitarias dirigidas. En Chromium se suprimió la respuesta del Worker con un PDF real abierto en la segunda página. El lector volvió a la estantería sin una capa de transición huérfana, terminó el Worker y conservó la página para la siguiente apertura.
+
+### Tamaño del artefacto de Pages
+
+GitHub Pages rechazó el [artefacto de 1.9.25](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49160508223) de 1 181 260 237 bytes tras advertir que excedía su límite de 1 GB. El commit `5ccd786` de `gh-pages` conserva su historial y retira 5 242 mapas de depuración de la versión servida. Se comprobó que el árbol cambia exclusivamente en las rutas `assets/*.map` y que esos archivos no forman parte del manifiesto sin conexión. El [artefacto de recuperación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49161770914) ocupa 727 438 321 bytes. La compilación de producción deja de generar mapas para Pages. Las compilaciones locales los conservan para perfilar el código. Las versiones antiguas mantienen sus módulos de ejecución publicados.
+
+La web recuperada sirvió exactamente 1.9.25. Las comprobaciones pública e independiente abrieron y cerraron PDF y EPUB sin errores de página. Las seis capturas emparejadas tras montar la estantería, abrir el libro y regresar a la estantería coinciden píxel a píxel con 1.9.24 en el PDF móvil y el EPUB de escritorio.
+
+### Arranque con una sesión de Drive
+
+En la [prueba de navegador de 1.9.26](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49160594081/job/151228307182), el módulo de Drive empezó a descargarse en 2 372 ms y el observador del navegador registró el primer cuadro en 4 772 ms. El reintento reprodujo el orden. El observador de mutaciones detectaba el lienzo listo antes de que el navegador pudiera presentarlo. Ahora el arranque retoma Drive en una tarea posterior al siguiente cuadro, con el mismo límite de ocho segundos para el modo sin WebGL. Pasaron 33 unitarias de entrega, secuenciación, cancelación y espera en segundo plano.
+
+En la compilación precursora, Chromium registró el cuadro a 7 775,5 ms y el inicio de la descarga a 7 826,2 ms. Esa ejecución también restauró PDF y EPUB sin red. En un segundo recorrido del mismo ciclo se mantuvieron DPR 3 y cero copias de textura a lo largo de 16 muestras táctiles con dos lámparas. Se compusieron 13 muestras sin repintar la escena y se repintó en las otras tres. Pasaron los recorridos de recuperación de originales, movimiento simultáneo entre dos bibliotecas y cierre de PDF, incluido el caso de Worker sin respuesta. Son mediciones locales en Chromium con GPU por software.
+
+### Geometría de BAGGEBO y compatibilidad con la apertura desde Android
+
+La escena conservaba una copia de los mismos vértices e índices por módulo. Ahora el conjunto de módulos es propietario de las cuatro geometrías. Cada módulo conserva sus materiales, textura, transformación y posición. La vista del catálogo sigue siendo independiente.
+
+En Chromium con WebGL por software, `tests/e2e/rust-baggebo.spec.mjs` comparó tres módulos en un lienzo de 720 × 440. Las llamadas a `bufferData` pasaron de 13 556 400 a 4 518 800 bytes y las geometrías de 12 a 4. Ambas imágenes coincidieron en todos los canales, con 56 613 píxeles distintos del fondo. Tras liberar el conjunto quedaron cero geometrías registradas en ambos casos. La prueba de topología comprobó 3 735 464 bytes. Estas mediciones solo cuantifican transferencias de geometría en esa escena. Siguen sin verificar los FPS físicos, la memoria total de GPU y el consumo energético.
+
+En el precursor anterior a integrar `ffa921d` pasaron nueve casos de Chromium, incluidas dos sesiones simultáneas, pérdida de respuesta de Drive, reapertura sin red de PDF y EPUB y paneo y giro con DPR 3. La primera petición del módulo de nube se registró 12,2 ms después del cuadro observado en esa ejecución. Tras integrar el arranque Android y la geometría compartida, pasaron 255 pruebas en 13 archivos, incluida la colocación y liberación de los tres módulos por la escena completa. La evaluación global sigue sin verificar.

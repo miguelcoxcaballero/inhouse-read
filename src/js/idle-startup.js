@@ -52,28 +52,33 @@ export function shelfPresented() {
   return state.presented = new Promise(resolve => {
     const started = performance.now()
     const view = ownerDocument.defaultView
-    let observer, watchdog, frame
+    let observer, watchdog, animationFrame, afterPaint
+    let finished = false
     const finish = ready => {
+      if (finished) return
+      finished = true
       observer?.disconnect()
-      if (frame !== undefined) view.cancelAnimationFrame(frame)
       clearTimeout(watchdog)
+      if (animationFrame !== undefined) view?.cancelAnimationFrame(animationFrame)
+      clearTimeout(afterPaint)
       view?.removeEventListener('pagehide', pageHidden)
       resolve(ready)
     }
     const pageHidden = event => { if (!event.persisted) finish(false) }
-    const check = (changed = false) => {
+    const check = (detectedByObserver = false) => {
       // A discarded document cannot present a frame or own startup tasks.
       const result = getRustShelf()?.startup_presented_check(ownerDocument, started) ?? (() => {
         if (globalThis.document !== ownerDocument) return -1
         const canvas = ownerDocument.querySelector('canvas.ihr-bookshelf-scene')
         return Number(canvas?.dataset.renderCount) > 0 || performance.now() - started > 8000 ? 1 : 0
       })()
-      // renderCount is written during rendering. Mutation callbacks run
-      // before paint, so release optional downloads on the next frame.
-      // Keep the original deadline for suspended tabs and missing WebGL.
-      if (result > 0 && changed && view?.requestAnimationFrame) {
+      if (result > 0 && detectedByObserver && view?.requestAnimationFrame) {
+        // The mutation is delivered before the browser presents that frame.
+        // Let it paint before a signed-in reader can start downloading WASM.
         observer.disconnect()
-        frame = view.requestAnimationFrame(() => finish(globalThis.document === ownerDocument))
+        animationFrame = view.requestAnimationFrame(() => {
+          afterPaint = setTimeout(() => finish(globalThis.document === ownerDocument), 0)
+        })
       } else if (result) finish(result > 0)
       return result !== 0
     }

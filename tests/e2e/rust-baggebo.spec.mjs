@@ -6,7 +6,8 @@ import {createServer as createHttpServer} from 'node:http';
 // original built from three.js, and both are timed (cold first build, then repeated builds, alternating).
 const html=`<!doctype html><script type="module">
 import {loadRustShelf} from '/inhouse-read/src/js/rust-shelf.js';
-import {createBaggebo} from '/inhouse-read/src/js/baggebo-model.js';
+import * as THREE from 'three';
+import {createBaggebo,createBaggeboCabinet} from '/inhouse-read/src/js/baggebo-model.js';
 import {createBaggebo as reference} from '/inhouse-read/tests/unit/helpers/reference-baggebo-model.js';
 const shelf=await loadRustShelf();if(!shelf?.baggebo_template)throw Error('Actual shelf module with the BAGGEBO required');
 const bytes=a=>new Uint8Array(a.buffer,a.byteOffset,a.byteLength);
@@ -37,6 +38,45 @@ window.checkBaggebo=()=>{
  const median=a=>[...a].sort((x,y)=>x-y)[4];
  return{comparedBytes,coldRust,coldJs,js:median(timings.js),rust:median(timings.rust),handles:shelf.shelf_live_handles()};
 };
+window.checkCabinetUploads=()=>{
+ const width=720,height=440,positions=[-600,0,600];
+ function draw(shared){
+  const renderer=new THREE.WebGLRenderer({preserveDrawingBuffer:true});
+  renderer.setSize(width,height);
+  const gl=renderer.getContext(),bufferData=gl.bufferData.bind(gl);
+  let uploaded=0;
+  gl.bufferData=(target,source,...other)=>{
+   if(target===gl.ARRAY_BUFFER||target===gl.ELEMENT_ARRAY_BUFFER)uploaded+=source.byteLength||0;
+   return bufferData(target,source,...other);
+  };
+  const scene=new THREE.Scene();scene.background=new THREE.Color('#bec6d0');
+  const start=performance.now();
+  const cabinet=shared?createBaggeboCabinet(600,positions):new THREE.Group();
+  if(!shared)for(const x of positions){const unit=createBaggebo();unit.position.x=x;cabinet.add(unit);}
+  const buildMs=performance.now()-start;
+  const release=()=>shared?cabinet.userData.disposeGeometry():cabinet.children.forEach(unit=>unit.userData.dispose());
+  const camera=new THREE.OrthographicCamera(-1200,1200,730,-730,1,10000);
+  camera.position.set(660,200,2300);camera.lookAt(0,-550,-125);
+  const key=new THREE.DirectionalLight('#fff8e4',2);key.position.set(2,3,7);
+  scene.add(cabinet,key,new THREE.AmbientLight('#e4f0ff',1.2));
+  try{
+   renderer.render(scene,camera);
+   const pixels=new Uint8Array(width*height*4);
+   gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   let visiblePixels=0;
+   for(let at=0;at<pixels.length;at+=4){
+    if(pixels[at]!==pixels[0]||pixels[at+1]!==pixels[1]||pixels[at+2]!==pixels[2])visiblePixels++;
+   }
+   const geometries=renderer.info.memory.geometries;
+   release();
+   return {pixels,uploaded,geometries,remaining:renderer.info.memory.geometries,visiblePixels,buildMs};
+  }finally{renderer.dispose();renderer.forceContextLoss();}
+ }
+ const before=draw(false),candidate=draw(true);
+ const equal=same(before.pixels,candidate.pixels);
+ delete before.pixels;delete candidate.pixels;
+ return {equal,before,candidate};
+};
 </script>`;
 let vite,http,url;
 test.beforeAll(async()=>{
@@ -53,4 +93,18 @@ test('the BAGGEBO built by the Rust shelf module is byte-identical to the three.
  const result=await page.evaluate(()=>window.checkBaggebo());
  expect(result.comparedBytes).toBeGreaterThan(1_000_000);
  console.log(JSON.stringify(result));await testInfo.attach('baggebo',{body:JSON.stringify(result,null,2),contentType:'application/json'});
+});
+
+test('one cabinet uploads each indexed geometry once with the same rendered pixels',async({page},testInfo)=>{
+ test.setTimeout(120_000);
+ await page.goto(url);await page.waitForFunction(()=>typeof window.checkCabinetUploads==='function');
+ const result=await page.evaluate(()=>window.checkCabinetUploads());
+ await testInfo.attach('cabinet-geometry-upload',{body:JSON.stringify(result),contentType:'application/json'});
+ expect(result.equal).toBe(true);
+ expect(result.before.visiblePixels).toBeGreaterThan(10_000);
+ expect(result.before.uploaded).toBeGreaterThan(1_000_000);
+ expect(result.candidate.uploaded*3).toBe(result.before.uploaded);
+ expect(result.candidate.geometries*3).toBe(result.before.geometries);
+ expect(result.before.remaining).toBe(0);
+ expect(result.candidate.remaining).toBe(0);
 });

@@ -22,7 +22,9 @@ export default defineConfig({
   optimizeDeps:{ exclude:['foliate-js', 'pdfjs-dist/legacy/build/pdf.mjs'] },
   build: {
     target: 'es2022',
-    sourcemap: true,
+    // Keep diagnostics for local profiling. Pages retains prior assets, so
+    // the public build must avoid accumulating non-runtime source maps.
+    sourcemap: process.env.IHR_PUBLIC_BUILD !== '1',
     rollupOptions: {
       // Multi-página: la app en sí (index.html) y la landing de descarga de
       // Android (download-android.html), servida como página real del

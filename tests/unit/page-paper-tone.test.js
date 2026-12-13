@@ -108,6 +108,24 @@ describe('asynchronous paper sampling', () => {
     vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(context);
     expect(readPaperTone(page.source,page.toneKey)).toEqual([10,11,12]);
   });
+
+  it('lets the reader use the local sampler when a worker never replies', async () => {
+    vi.useFakeTimers();
+    mode='pending';
+    const controller=new AbortController(), page=snapshot();
+    let result;
+    const pending=prepareSnapshotPaperTones(page,{signal:controller.signal}).then(value => { result=value; });
+    try {
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(worker).not.toBeNull();
+      expect(result).toBe(false);
+      expect(worker.terminate).toHaveBeenCalledOnce();
+      bitmaps.forEach(bitmap => expect(bitmap.close).toHaveBeenCalledOnce());
+      const context={drawImage:vi.fn(),getImageData:vi.fn(() => ({data:pixels([10,11,12])}))};
+      vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(context);
+      expect(readPaperTone(page.source,page.toneKey)).toEqual([10,11,12]);
+    } finally { controller.abort(); await pending; vi.useRealTimers(); }
+  });
 });
 
 describe('actual paper worker entry point', () => {

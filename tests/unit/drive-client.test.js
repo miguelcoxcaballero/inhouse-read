@@ -179,6 +179,44 @@ describe('biblioteca y progreso de Drive', () => {
     expect(globalThis.fetch.mock.calls.at(-1)[0]).toContain('uploadType=multipart')
   })
 
+  it('passes a reserved ID through multipart and resumable uploads and reads it back', async () => {
+    vi.stubGlobal('Blob',NativeBlob);vi.stubGlobal('File',NativeFile)
+    const url = 'https://www.googleapis.com/upload/resume/1'
+    const metadata = []
+    globalThis.fetch = vi.fn(async (target, options) => {
+      const request = new URL(target)
+      if (request.pathname.endsWith('/generateIds')) return json({ids:['reserved-1']})
+      if (request.searchParams.get('uploadType') === 'multipart') {
+        metadata.push(JSON.parse((await options.body.text()).split('\r\n\r\n')[1].split('\r\n--')[0]))
+        return json({id:'reserved-1'})
+      }
+      if (request.searchParams.get('uploadType') === 'resumable') {
+        metadata.push(JSON.parse(options.body))
+        return new Response(null,{headers:{Location:url}})
+      }
+      if (target === url) {
+        expect(options.method).toBe('PUT')
+        return json({id:'reserved-2'})
+      }
+      if (request.pathname.endsWith('/reserved-1')) return json({id:'reserved-1', md5Checksum:'test-md5'})
+      if (request.pathname.endsWith('/trashed')) return json({id:'trashed', trashed:true})
+      return new Response(null,{status:404})
+    })
+    const small = new File(['pdf'], 'small.pdf', { type:'application/pdf' })
+    const large = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'large.pdf', { type:'application/pdf' })
+    const reservedId = await drive.reserveDriveFileId()
+    expect(reservedId).toBe('reserved-1')
+    await expect(drive.uploadDriveFile(small,{reservedId,parentId:'folder'})).resolves.toMatchObject({id:reservedId})
+    await expect(drive.uploadDriveFile(large,{reservedId:'reserved-2',parentId:'folder'})).resolves.toMatchObject({id:'reserved-2'})
+    expect(metadata).toEqual([
+      {id:'reserved-1', name:'small.pdf', parents:['folder']},
+      {id:'reserved-2', name:'large.pdf', parents:['folder']}
+    ])
+    await expect(drive.readUploadedDriveFile(reservedId)).resolves.toMatchObject({id:reservedId, md5Checksum:'test-md5'})
+    await expect(drive.readUploadedDriveFile('missing')).resolves.toBeNull()
+    await expect(drive.readUploadedDriveFile('trashed')).rejects.toThrow('ya no está disponible')
+  })
+
   it('pagina todos los libros de la carpeta', async () => {
     globalThis.fetch = vi.fn(async url => {
       const text = String(url)

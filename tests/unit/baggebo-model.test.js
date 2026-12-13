@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createBaggebo } from '../../src/js/baggebo-model.js';
+import { createBaggebo, createBaggeboCabinet } from '../../src/js/baggebo-model.js';
 import { BAGGEBO_SPEC } from '../../src/js/shelf-types.js';
 
 describe('IKEA BAGGEBO model', () => {
@@ -207,5 +207,24 @@ describe('IKEA BAGGEBO model', () => {
     expect(secondDisposals).toBe(0);
     second.userData.dispose();
     expect(secondDisposals).toBe(1);
+  });
+
+  it('shares indexed geometry inside a cabinet and releases it once when the cabinet is disposed',()=>{
+    const cabinet=createBaggeboCabinet(600,new Float64Array([-600,0,600]));
+    const standalone=createBaggebo();
+    const geometries=cabinet.children[0].children.map(mesh=>mesh.geometry);
+    const disposed=[];
+    for (const geometry of geometries) geometry.addEventListener('dispose',()=>disposed.push(geometry));
+    for (const unit of cabinet.children) {
+      expect(unit.children.map(mesh=>mesh.geometry)).toEqual(geometries);
+      unit.children.forEach((mesh,index)=>expect(mesh.geometry).toBe(geometries[index]));
+    }
+    const bounds=new THREE.Box3().setFromObject(cabinet);
+    expect(bounds.getSize(new THREE.Vector3()).toArray()).toEqual([1800,1160,250]);
+    standalone.userData.dispose();
+    expect(disposed).toEqual([]);
+    cabinet.userData.disposeGeometry();
+    cabinet.userData.disposeGeometry();
+    expect(disposed).toEqual(geometries);
   });
 });

@@ -71,3 +71,34 @@ for (const [name,format] of [['reading-journey.pdf','pdf'],['cloud-cover.epub','
     } finally { for (const context of contexts) await context.close() }
   })
 }
+
+test('Drive keeps one original when its upload reply is lost and the application restarts', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  const name='Interrupted upload.pdf'
+  const original=readFileSync('tests/e2e/fixtures/reading-journey.pdf')
+  const expectedHash=createHash('sha256').update(original).digest('hex')
+  let firstAcceptedId
+  const drive=driveServer({ afterUpload:file => {
+    if (file.name!==name || firstAcceptedId) return true
+    firstAcceptedId=file.id
+    return false
+  } })
+  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'})
+  await drive.connect(context)
+  try {
+    const page=await context.newPage()
+    await page.goto(process.env.IHR_TEST_URL || baseURL)
+    await page.locator('#file-picker').setInputFiles({name,mimeType:'application/pdf',buffer:original})
+    await expect.poll(() => firstAcceptedId,{timeout:30_000}).toBeTruthy()
+    const before=await localBookBytes(page,name)
+    expect(before).toMatchObject({bytes:original.length,sha256:expectedHash})
+    await page.reload()
+    await expect.poll(() => localBookBytes(page,name),{timeout:30_000}).toMatchObject({
+      id:before.id,bytes:original.length,sha256:expectedHash,hasDriveCopy:true
+    })
+    await expect.poll(() => drive.manifests().some(snapshot=>snapshot.books.some(book=>book.driveFileId===firstAcceptedId)),{timeout:30_000}).toBe(true)
+    const restored=[...drive.files.values()].filter(file=>file.name===name)
+    expect(restored.map(file=>file.id)).toEqual([firstAcceptedId])
+    expect(createHash('sha256').update(restored[0].bytes).digest('hex')).toBe(expectedHash)
+  } finally { await context.close() }
+})

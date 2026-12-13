@@ -303,6 +303,25 @@ describe('PDF complete render reuse', () => {
     expect(state.layers).toHaveLength(2)
   })
 
+  it('releases the displayed raster after close and leaves the return snapshot intact', async () => {
+    vi.stubGlobal('devicePixelRatio',3)
+    await open({initialPage:3,preferences:{theme:'night'}})
+    const displayed=container.querySelector('.pdf-page-canvas')
+    const original=renders.at(-1).canvas
+    const {source}=await reader.getPageSnapshot()
+    const snapshotSize=[source.width,source.height]
+    expect([displayed.width,displayed.height]).toEqual([1170,1755])
+    expect(snapshotSize.every(size=>size>0)).toBe(true)
+    reader.close()
+    expect([displayed.width,displayed.height,original.width,original.height]).toEqual([0,0,0,0])
+    expect([source.width,source.height]).toEqual(snapshotSize)
+    expect(container.children).toHaveLength(0)
+    documentTask()
+    await reader.open(container,new ArrayBuffer(0),{initialPage:3})
+    expect(reader.currentPage).toBe(3)
+    expect(container.querySelector('.pdf-page-canvas').width).toBe(1170)
+  })
+
   it('does not resurrect a loading document after it closes or a newer open replaces it', async () => {
     const pending = deferred(), old = documentTask(pending.promise)
     reader = new PdfReader()

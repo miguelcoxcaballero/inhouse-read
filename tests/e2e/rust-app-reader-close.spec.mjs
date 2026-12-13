@@ -41,3 +41,40 @@ test('the compiled app closes through Rust once for a double press and preserves
  await expect(page.locator('.ihr-spine').first()).not.toHaveClass(/is-away|is-reader-origin/);expect(errors).toEqual([]);
  await info.attach('compiled-native-reader-close',{body:JSON.stringify(proof),contentType:'application/json'});
 });
+
+test('the compiled reader returns to the shelf when paper sampling stops responding',async({page})=>{
+  test.setTimeout(120_000);
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.addInitScript(()=>{
+    localStorage.setItem('inhouse-read-shelf-plants','[]');
+    window.paperWorkerProbe={enabled:false,posted:0,terminated:0};
+    window.Worker=new Proxy(window.Worker,{construct(Worker,args){
+      const probe=window.paperWorkerProbe;
+      if (!probe.enabled || !String(args[0]).includes('page-paper-tone-worker')) return Reflect.construct(Worker,args);
+      return {
+        postMessage(){probe.posted++;},
+        terminate(){probe.terminated++;}
+      };
+    }});
+  });
+  await openCompiledReaderApp(page);
+  await page.locator('#file-picker').setInputFiles('tests/e2e/fixtures/reading-journey.pdf');
+  await expect(page.locator('.pdf-page-canvas')).toBeVisible();
+  await waitForFinalBookGeometry(page,'reading-journey.pdf');
+  await page.locator('#reader-next').click();
+  await expect(page.locator('#reader-location')).toHaveAttribute('aria-label',/Página 2 de/);
+  await page.evaluate(()=>{window.paperWorkerProbe.enabled=true;});
+  await page.locator('#reader-back').click();
+  await expect.poll(()=>page.evaluate(()=>window.paperWorkerProbe.posted)).toBeGreaterThan(0);
+  await expect(page.locator('body')).not.toHaveClass(/is-reading|is-closing-reader/,{timeout:30_000});
+  await expect(page.locator('.ihr-reader-return-page,.ihr-flyout--return')).toHaveCount(0);
+  const probe=await page.evaluate(()=>window.paperWorkerProbe);
+  expect(probe.terminated).toBe(probe.posted);
+  await page.evaluate(()=>{window.paperWorkerProbe.enabled=false;});
+  await page.locator('.ihr-spine').first().click();
+  await page.locator('.ihr-flyout__cover-target').click();
+  await expect(page.locator('#reader-location')).toHaveAttribute('aria-label',/Página 2 de/);
+  expect(errors).toEqual([]);
+});

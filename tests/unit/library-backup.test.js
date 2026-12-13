@@ -7,6 +7,7 @@ import { LibraryBackup } from '../../src/js/library-backup.js'
 
 vi.mock('../../src/js/drive-client.js', () => ({
   getDriveProfile:vi.fn(), listAllDriveBooks:vi.fn(), uploadDriveFile:vi.fn(), downloadDriveFile:vi.fn(),
+  reserveDriveFileId:vi.fn(), readUploadedDriveFile:vi.fn(),
   readDriveProgress:vi.fn(), writeDriveProgress:vi.fn(), readDriveLibrarySnapshots:vi.fn(), readDriveLibraryRevision:vi.fn(),
   writeDriveLibrarySnapshot:vi.fn(), uploadDriveCover:vi.fn()
 }))
@@ -43,8 +44,10 @@ beforeEach(() => {
     const id = `manifest-${snapshot.deviceId}`
     snapshots.set(snapshot.deviceId, structuredClone({ ...snapshot, stateFileId:id })); return { id }
   })
-  drive.uploadDriveFile.mockImplementation(async file => {
-    const id = `file-${files.size}`
+  let reservation = 0
+  drive.reserveDriveFileId.mockImplementation(async () => `file-${++reservation}`)
+  drive.readUploadedDriveFile.mockImplementation(async id => files.get(id) || null)
+  drive.uploadDriveFile.mockImplementation(async (file, { reservedId:id }) => {
     files.set(id, { file, id, name:file.name, mimeType:file.type, size:file.size }); return { id, name:file.name }
   })
   drive.uploadDriveCover.mockImplementation(async file => {

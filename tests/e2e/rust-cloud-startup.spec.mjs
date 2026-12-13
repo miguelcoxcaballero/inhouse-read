@@ -9,7 +9,7 @@ if (process.env.IHR_TEST_URL) test.use({ baseURL: process.env.IHR_TEST_URL })
 // app fetch that module before the first live shelf frame has been drawn, and the sync must still
 // complete without a JavaScript copy: the account, the manifest of this device and the
 // per-book progress reach the (simulated) Drive.
-test('a returning Drive session loads the cloud module after the first shelf frame and syncs', async ({ browser }) => {
+test('a returning Drive session loads the cloud module after the first shelf frame and syncs', async ({ browser },info) => {
   test.setTimeout(150_000)
   const drive = driveServer()
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
@@ -35,6 +35,7 @@ test('a returning Drive session loads the cloud module after the first shelf fra
   await expect(page.getByRole('button', { name: 'Cuenta de Google: reader@example.com' })).toBeVisible({ timeout: 90_000 })
   await expect.poll(() => drive.manifests().length, { timeout: 90_000 }).toBeGreaterThan(0)
   const { frame, module } = await page.evaluate(() => window.__cloudProbe)
+  await info.attach('cloud-startup-timing',{body:JSON.stringify({frame,module}),contentType:'application/json'})
   expect(module).not.toBeNull()
   // Nothing of the module was requested while the shelf was still being drawn for the first time.
   expect(module).toBeGreaterThanOrEqual(frame - 50)

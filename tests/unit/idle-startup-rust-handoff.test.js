@@ -6,6 +6,8 @@ const flush = async () => { for (let n=0; n<12; n++) await Promise.resolve(); };
 beforeEach(async () => {
   vi.resetModules(); vi.useFakeTimers(); ready=false;
   vi.stubGlobal('requestIdleCallback', undefined);
+  vi.stubGlobal('requestAnimationFrame', callback => setTimeout(callback, 16));
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   vi.doMock('../../src/js/rust-shelf.js', () => ({ getRustShelf:() => ready ? native : null }));
   document.body.innerHTML='';
   startup=await import('../../src/js/idle-startup.js');
@@ -45,9 +47,7 @@ it('starts native task sequencing after the first frame even when boot began bef
   const first=vi.fn(), second=vi.fn();
   const pending=startup.runAfterFirstFrame([first, second]);
   ready=true; document.body.innerHTML='<canvas class="ihr-bookshelf-scene" data-render-count="1"></canvas>';
-  // No 100 ms polling interval. The first idle slice follows presentation.
-  await vi.advanceTimersByTimeAsync(50); expect(first).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(20); expect(first).toHaveBeenCalledOnce(); expect(second).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(75); expect(first).toHaveBeenCalledOnce(); expect(second).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(50); await pending; expect(second).toHaveBeenCalledOnce();
 });
 

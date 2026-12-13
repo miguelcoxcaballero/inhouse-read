@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 // loaded development machine; JavaScript and WASM together 3.7 s). With the default 8 s these cases never passed on CI
 // since they were written (1.7.290-1.7.301); the budget is the one the suite gives its other first software frames.
 export const SYNCED_FIRST_SHELF = 30_000
-export function driveServer({ beforeUpload = async () => {}, privateAppProperties = false } = {}) {
+export function driveServer({ beforeUpload = async () => {}, afterUpload, privateAppProperties = false } = {}) {
   const files = new Map()
   let counter = 0
   const manifests = () => [...files.values()].filter(f => f.name.startsWith('library-v1-')).map(f => JSON.parse(f.bytes))
@@ -24,6 +24,7 @@ export function driveServer({ beforeUpload = async () => {}, privateAppPropertie
       const reply = data => route.fulfill({ status:200, contentType:'application/json', body:JSON.stringify(data) })
       if (url.pathname.endsWith('/about')) return reply({ user:{ permissionId:'cross-device', displayName:'Reader', emailAddress:'reader@example.com' } })
       const id=url.pathname.split('/').at(-1)
+      if (id === 'generateIds') return reply({ ids:[`drive-${++counter}`] })
       if (url.searchParams.get('alt') === 'media') {
         const file=files.get(id)
         return file ? route.fulfill({ status:200, contentType:file.mimeType, body:file.bytes }) : route.fulfill({status:404,body:'Missing file'})
@@ -38,17 +39,20 @@ export function driveServer({ beforeUpload = async () => {}, privateAppPropertie
         const mimeType=/Content-Type: ([^\r]+)/.exec(body.subarray(fileHeaders,fileStart).toString())?.[1]
         const bytes=body.subarray(fileStart,body.indexOf(separator,fileStart))
         await beforeUpload(metadata, bytes)
-        const savedId=method==='PATCH' ? id : `drive-${++counter}`
+        const savedId=method==='PATCH' ? id : (metadata.id ?? `drive-${++counter}`)
+        if (method === 'POST' && files.has(savedId)) return route.fulfill({ status:409, body:'File already exists' })
         const previous=files.get(savedId)
         const file={ ...previous, ...metadata, id:savedId, mimeType, bytes, size:String(bytes.length),
           md5Checksum:createHash('md5').update(bytes).digest('hex'), modifiedTime:new Date().toISOString() }
         files.set(savedId,file)
         owned.add(savedId)
+        if (afterUpload && await afterUpload(file) === false) return route.abort('connectionreset')
         return reply(visible(file))
       }
       if (method==='GET' && files.has(id) && !url.searchParams.has('q')) {
         return reply(visible(files.get(id)))
       }
+      if (method === 'GET' && id !== 'files') return route.fulfill({ status:404, body:'Missing file' })
       if (method==='PATCH' && files.has(id)) {
         const old=files.get(id),next=JSON.parse(req.postData());Object.assign(old,next);return reply(old)
       }

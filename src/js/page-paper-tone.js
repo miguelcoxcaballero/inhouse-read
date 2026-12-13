@@ -2,6 +2,8 @@ import { samplePaperTone } from './page-paper-tone-sample.js';
 import { getRustCoreModule } from './rust-core.js';
 import { needRustShelf } from './rust-shelf.js';
 
+const WORKER_REPLY_TIMEOUT_MS = 1000;
+
 // Weak identity caches, queue ownership and result validation belong to Rust.
 // The browser bridge owns the actual canvas readback and transferable bitmaps.
 let bindings;
@@ -41,11 +43,16 @@ async function measureInWorker(entries, signal) {
       let settled = false;
       const finish = value => {
         if (settled) return;
-        settled = true; signal?.removeEventListener('abort', abort);
+        settled = true;
+        clearTimeout(deadline);
+        signal?.removeEventListener('abort', abort);
         worker.onmessage = worker.onerror = worker.onmessageerror = null;
         resolve(value);
       };
       const abort = () => finish(null);
+      // Sampling is optional. Release the close/open flow if a worker stalls
+      // so the original local sampler can supply the missing tone.
+      const deadline = setTimeout(abort, WORKER_REPLY_TIMEOUT_MS);
       worker.onmessage = event => finish(event.data?.tones);
       worker.onerror = worker.onmessageerror = event => { event?.preventDefault?.(); finish(null); };
       signal?.addEventListener('abort', abort, { once:true });

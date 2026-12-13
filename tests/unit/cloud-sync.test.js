@@ -5,6 +5,7 @@ import { Blob as NativeBlob, File as NativeFile } from 'node:buffer'
 
 vi.mock('../../src/js/drive-client.js', () => ({
   getDriveProfile: vi.fn(), listAllDriveBooks: vi.fn(),
+  reserveDriveFileId: vi.fn(), readUploadedDriveFile: vi.fn(),
   uploadDriveFile: vi.fn(), downloadDriveFile: vi.fn(),
   readDriveProgress: vi.fn(), writeDriveProgress: vi.fn()
 }))
@@ -18,11 +19,13 @@ let library
 let sync
 let dbId = 0
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
   library = new LibraryStore(`inhouse-read-cloud-test-${++dbId}`)
   sync = new CloudSync(library)
   sync.setProfile({ id: 'account-1', email: 'miguel@example.com' })
   drive.readDriveProgress.mockResolvedValue(null)
+  drive.reserveDriveFileId.mockResolvedValue('reserved-file')
+  drive.readUploadedDriveFile.mockResolvedValue(null)
   drive.listAllDriveBooks.mockResolvedValue([])
   drive.downloadDriveFile.mockImplementation(async (id, { name, mimeType }) => new File(['downloaded'], name || id, { type:mimeType }))
 })
@@ -375,6 +378,82 @@ describe('CloudSync', () => {
     } finally { vi.unstubAllGlobals() }
   })
 
+  it('resumes an accepted Drive upload after its local link fails and the app reopens', async () => {
+    const book = await library.addOrTouch({ sourceType:'local', name:'interrupted.pdf', size:4,
+      content:new Blob(['file'],{ type:'application/pdf' }) })
+    const localPatch = library.patch.bind(library)
+    const fail = vi.spyOn(library,'patch').mockImplementation(async (id, fields, options) => {
+      if (fields.driveFileId) throw new DOMException('Local commit failed','QuotaExceededError')
+      return localPatch(id, fields, options)
+    })
+    drive.uploadDriveFile
+      .mockResolvedValueOnce({ id:'accepted-copy', name:'interrupted.pdf' })
+      .mockResolvedValueOnce({ id:'duplicate-copy', name:'interrupted.pdf' })
+    drive.reserveDriveFileId.mockResolvedValueOnce('accepted-copy')
+    drive.readUploadedDriveFile.mockResolvedValueOnce({ id:'accepted-copy', name:'interrupted.pdf' })
+    await expect(sync.uploadBook(book)).rejects.toMatchObject({ name:'QuotaExceededError' })
+    fail.mockRestore()
+    expect(await library.get(book.id)).not.toHaveProperty('driveFileId')
+    sync.reset()
+    sync = new CloudSync(library); sync.setProfile({ id:'account-1' })
+    const saved = await sync.uploadBook(book)
+    expect(saved.driveFileId).toBe('accepted-copy')
+    expect(drive.reserveDriveFileId).toHaveBeenCalledOnce()
+    expect(drive.readUploadedDriveFile).toHaveBeenCalledWith('accepted-copy')
+    expect(drive.uploadDriveFile).toHaveBeenCalledWith(expect.any(File), {reservedId:'accepted-copy'})
+    expect(drive.uploadDriveFile).toHaveBeenCalledOnce()
+  })
+
+  it('uses the same reservation after a retry races with a Drive create in another tab', async () => {
+    const book = await library.addOrTouch({ sourceType:'local', name:'shared.pdf', size:4,
+      content:new Blob(['file']), contentRevision:'local-bytes' })
+    let finishFirst
+    drive.uploadDriveFile.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve }))
+    const first = sync.uploadBook(book)
+    await vi.waitFor(() => expect(drive.uploadDriveFile).toHaveBeenCalledOnce())
+    const second = new CloudSync(library)
+    second.setProfile({ id:'account-1' })
+    const remote = { id:'reserved-file', name:'shared.pdf' }
+    drive.uploadDriveFile.mockRejectedValueOnce(Object.assign(new Error('Already exists'),{status:409}))
+    drive.readUploadedDriveFile.mockResolvedValueOnce(null).mockResolvedValueOnce(remote)
+    await expect(second.uploadBook(book)).resolves.toMatchObject({ driveFileId:'reserved-file' })
+    finishFirst(remote)
+    await expect(first).resolves.toMatchObject({ driveFileId:'reserved-file' })
+    expect(drive.reserveDriveFileId).toHaveBeenCalledOnce()
+    expect(drive.uploadDriveFile.mock.calls.map(([, options]) => options.reservedId)).toEqual(['reserved-file','reserved-file'])
+  })
+
+  it('remembers the reserved Drive identity if removed while a transfer response is lost', async () => {
+    const book = await library.addOrTouch({ sourceType:'local', name:'removed.pdf', size:4, content:new Blob(['file']) })
+    drive.uploadDriveFile.mockRejectedValueOnce(new Error('Network disconnected'))
+    await expect(sync.uploadBook(book)).rejects.toThrow('Network disconnected')
+    await sync.removeFromShelf(book)
+    expect(await library.listRemoved()).toMatchObject([{ pendingDriveUpload:{ id:'reserved-file', account:'account-1' } }])
+    expect((await library.listRemoved())[0]).not.toHaveProperty('driveFileId')
+    expect(await library.isRemovedFromShelf({ driveFileId:'reserved-file', cloudAccountId:'account-1', name:'new name.pdf' })).toBe(true)
+    expect(await library.isRemovedFromShelf({ driveFileId:'reserved-file', cloudAccountId:'different-account', name:'new name.pdf' })).toBe(false)
+    drive.listAllDriveBooks.mockResolvedValueOnce([{ id:'reserved-file', name:'new name.pdf', size:'4' }])
+    await sync.sync()
+    expect(await library.listRemoved()).toMatchObject([{ driveFileId:'reserved-file', cloudAccountId:'account-1' }])
+    expect((await library.listRemoved())[0]).not.toHaveProperty('pendingDriveUpload')
+    expect(await library.get(book.id)).toBeNull()
+  })
+
+  it('discovery links an accepted reservation to the original local book without creating a copy', async () => {
+    const book = await library.addOrTouch({ sourceType:'local', name:'lost-response.pdf', size:4,
+      content:new Blob(['file']), locator:{kind:'pdf-page',value:7} })
+    drive.uploadDriveFile.mockRejectedValueOnce(new Error('Network disconnected'))
+    await expect(sync.uploadBook(book)).rejects.toThrow('Network disconnected')
+    sync.reset()
+    sync = new CloudSync(library); sync.setProfile({ id:'account-1' })
+    drive.listAllDriveBooks.mockResolvedValueOnce([{ id:'reserved-file', name:'lost-response.pdf',size:'4',md5Checksum:'test-md5' }])
+    await sync.sync()
+    expect(await library.listAll()).toMatchObject([{ id:book.id, driveFileId:'reserved-file',
+      contentDriveChecksum:'test-md5', locator:{kind:'pdf-page',value:7} }])
+    expect(drive.uploadDriveFile).toHaveBeenCalledOnce()
+    expect(drive.downloadDriveFile).not.toHaveBeenCalled()
+  })
+
   it('persists downloaded bytes for a cold offline reopen without another account or network request', async () => {
     vi.stubGlobal('Blob', NativeBlob); vi.stubGlobal('File', NativeFile)
     try {
@@ -616,6 +695,30 @@ describe('upload ownership across tabs', () => {
   }
 
   afterEach(() => vi.unstubAllGlobals())
+
+  it('lets a waiting tab recover an accepted upload when the first tab loses the reply', async () => {
+    const locks = lockQueue()
+    vi.stubGlobal('navigator', {locks})
+    const store = new LibraryStore('inhouse-read-cloud-test-' + dbId)
+    const waiting = new CloudSync(store)
+    waiting.setProfile({id:'account-1'})
+    try {
+      const book = await library.addOrTouch({sourceType:'local', name:'lost.pdf', size:4, content:new Blob(['file'])})
+      drive.uploadDriveFile.mockRejectedValueOnce(Error('lost reply'))
+      drive.readUploadedDriveFile.mockResolvedValueOnce({id:'reserved-file', name:book.name})
+      const [first, second] = await Promise.allSettled([sync.uploadBook(book), waiting.uploadBook({...book})])
+      expect(first).toMatchObject({status:'rejected', reason:{message:'lost reply'}})
+      expect(second).toMatchObject({status:'fulfilled', value:{driveFileId:'reserved-file'}})
+      expect(locks.request).toHaveBeenCalledTimes(2)
+      expect(drive.reserveDriveFileId).toHaveBeenCalledOnce()
+      expect(drive.uploadDriveFile).toHaveBeenCalledOnce()
+      expect(drive.readUploadedDriveFile).toHaveBeenCalledWith('reserved-file')
+      expect(await library.get(book.id)).toMatchObject({driveFileId:'reserved-file', pendingDriveUpload:null})
+    } finally {
+      waiting.reset()
+      await store.close()
+    }
+  })
 
   it('re-reads the shared record before a second tab uploads the same book', async () => {
     const locks = lockQueue()

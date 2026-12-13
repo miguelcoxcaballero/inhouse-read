@@ -84,6 +84,24 @@ function layout() {
 }
 
 describe('first frame of the shelf scene', () => {
+  it('places three BAGGEBO units and releases each shared geometry once on scene teardown', () => {
+    gpu.linked.ready = true;
+    shelf = createBookshelfScene({ ...layout(), shelfType:'baggebo', unitCount:3, unitWidth:390, width:1170, sceneWidth:1170 });
+    const cabinet = gpu.scene.getObjectByName('BAGGEBO units');
+    expect(cabinet.children).toHaveLength(3);
+    const [left, center, right] = cabinet.children.map(unit => unit.position.x);
+    expect(left).toBeLessThan(center);
+    expect(right).toBeGreaterThan(center);
+    expect(center - left).toBeCloseTo(right - center);
+    const geometries = new Set();
+    cabinet.traverse(node => { if (node.isMesh) geometries.add(node.geometry); });
+    expect(geometries.size).toBe(4);
+    const released = Array.from(geometries, geometry => vi.spyOn(geometry, 'dispose'));
+    shelf.dispose();
+    shelf = null;
+    for (const dispose of released) expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
   it('reports the real program cache after background preparation without drawing another frame', async () => {
     const renderer = getBookRenderer(), previousInfo = renderer.info, originalCompile = renderer.compile;
     renderer.info = { programs:[], render:{calls:0}, memory:{} };
