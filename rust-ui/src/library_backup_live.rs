@@ -68,9 +68,18 @@ impl Core{
    let target=slot(&books,&string(&id));let values=self.metadata(&book)?;set(&values,"visible",&JsValue::TRUE);
    for(field,value)in entries(&values){
     if !dirty.has(&field.clone().into()){continue;}
-    let old=get(&target,&field);if old.is_truthy()&&json(&get(&old,"value"))?==json(&value)?{continue;}
-    let remote=get(&get(&get(&pending,"books"),&string(&id)),&field);let previous=if remote.is_truthy()&&newer(&remote,&old){remote}else{old};
-    let entry=if field=="readingPosition"{self.position_stamp(&previous,&value)?}else{self.stamp(&previous,&value,&JsValue::UNDEFINED)?};set(&target,&field,&entry);
+    let remote=get(&get(&get(&pending,"books"),&string(&id)),&field);
+    let joined=get(&target,&field);
+    // A queued snapshot has not been shown to the reader. A missing item
+    // there cannot be a local deletion until the edit has been observed.
+    let old=if places::handles(&field)&&remote.is_truthy(){
+     get(&get(&get(&ready.get(0),"books"),&string(&id)),&field)
+    }else{joined.clone()};
+    if old.is_truthy()&&json(&get(&old,"value"))?==json(&value)?{continue;}
+    let previous=if !places::handles(&field)&&remote.is_truthy()&&newer(&remote,&old){remote}else{old};
+    let entry=self.book_stamp(&field,&previous,&value,&JsValue::UNDEFINED)?;
+    let result=places::merge(&field,&joined,&entry).unwrap_or(entry);
+    set(&target,&field,&result);
     self.room_fields.borrow_mut().insert((string(&id),field),next);
    }
   }

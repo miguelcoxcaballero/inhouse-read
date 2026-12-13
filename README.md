@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.14 — Marcadores y citas concurrentes
+
+Los manifiestos de la biblioteca y la entrega directa conservan las altas de marcadores y citas de otros dispositivos. Cada elemento tiene su propia fecha de cambio. El lector conserva la lista que conocen las versiones anteriores y registra un borrado sin copiar el texto de la cita.
+
 ## 1.9.13 — Continuidad al pasar páginas PDF
 
 La página anterior permanece visible mientras se prepara la siguiente, con el texto seleccionable alineado con su imagen. El lector libera los lienzos de páginas descartadas y evita reiniciar dos veces el mismo lienzo en el tema de papel.

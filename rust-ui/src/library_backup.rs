@@ -10,6 +10,7 @@ use wasm_bindgen::prelude::*;
 use js_sys::{Array,Map,Object,Promise,Set};
 use std::collections::BTreeMap;
 #[path="library_backup_live.rs"]mod live;
+#[path="backup_places.rs"]mod places;
 #[path="backup_state.rs"]mod state;
 use crate::cloud_host::*;
 
@@ -44,7 +45,9 @@ fn merge_fields(target:&JsValue,source:&JsValue){
  for (field,entry) in entries(&source){
   if UNSAFE.contains(&field.as_str()){continue;}
   if !entry.is_truthy()||!get(&entry,"at").as_f64().is_some_and(f64::is_finite)||!get(&entry,"device").is_string()||!has_own(&entry,"value"){continue;}
-  if newer(&entry,&get(target,&field)){set(target,&field,&entry);}
+  let before=get(target,&field);
+  if let Some(joined)=places::merge(&field,&before,&entry){set(target,&field,&joined);}
+  else if newer(&entry,&before){set(target,&field,&entry);}
  }
 }
 
@@ -87,6 +90,12 @@ impl Core{
   let at=if at.is_undefined(){js_sys::Date::now().into()}else{at.clone()};let at=&at;
   let previous=get(old,"at");let floor=(if previous.is_truthy(){number(&previous)}else{0.0})+1.0;
   Ok(object(&[("value",value.clone()),("at",js_sys::Math::max(number(at),floor).into()),("device",self.device.clone())]))
+ }
+
+ fn book_stamp(&self,field:&str,old:&JsValue,value:&JsValue,at:&JsValue)->Result<JsValue,JsValue>{
+  if field=="readingPosition"{return self.position_stamp(old,value);}
+  let next=self.stamp(old,value,at)?;
+  Ok(places::edited(field,old,&next).unwrap_or(next))
  }
 
  fn setting_stamp(&self,key:&str,old:&JsValue,value:&JsValue,at:&JsValue)->Result<JsValue,JsValue>{
@@ -206,7 +215,7 @@ impl Core{
      let stamped=number_or_zero(&or(get(&book,"progressUpdatedAt"),get(&book,"addedAt")));
      if stamped!=0.0{stamped.into()}else{js_sys::Date::now().into()}
     };
-    set(&local,&field,&if self.room_changed_after(&id_key,&field,observed_sequence){previous}else{if field=="readingPosition"{self.position_stamp(&previous,&value)?}else{self.stamp(&previous,&value,&at)?}});
+    set(&local,&field,&if self.room_changed_after(&id_key,&field,observed_sequence){previous}else{self.book_stamp(&field,&previous,&value,&at)?});
    }
    merge_fields(&slot(&merged_books,&id_key),&local);
   }

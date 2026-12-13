@@ -418,3 +418,58 @@ it('retains a received room for retry after a transient local storage failure',a
  await b.backup.drainLive('account')
  expect(b.storage.getItem(key)).toBe(value)
 })
+
+describe('concurrent reading marks on independent devices',()=>{
+ const mark=n=>({fraction:n/10,locator:{kind:'pdf-page',value:n},label:'page '+n,createdAt:n})
+ const quote=n=>({...mark(n),id:'note-'+n,text:'line '+n,color:'green'})
+ for(const direct of [false,true])it(`keeps both additions and an observed deletion via ${direct?'direct delivery':'Drive manifests'}`,async()=>{
+  const a=device(),local=await add(a)
+  await a.library.patch(local.id,{bookmarks:[mark(1)],quotes:[quote(1)]})
+  await a.sync()
+  const b=device()
+  await b.sync()
+  const [remote]=await b.library.listAll()
+  const before=[drive.readDriveLibrarySnapshots.mock.calls.length,drive.writeDriveLibrarySnapshot.mock.calls.length]
+  await a.library.patch(local.id,{bookmarks:[mark(2),mark(1)],quotes:[quote(2),quote(1)]})
+  await b.library.patch(remote.id,{bookmarks:[mark(3)],quotes:[quote(3)]})
+  if(direct){
+   for(const [d,id] of [[a,local.id],[b,remote.id]])expect(d.backup.markBookChanged('account',id,['bookmarks','quotes'])).toBe(true)
+   const left=await a.backup.captureRoom('account')
+   await b.backup.receiveSnapshot('account',structuredClone(left))
+   const right=await b.backup.captureRoom('account')
+   await b.backup.drainLive('account')
+   await a.backup.receiveSnapshot('account',structuredClone(right))
+   await b.backup.receiveSnapshot('account',structuredClone(left))
+   expect([drive.readDriveLibrarySnapshots.mock.calls.length,drive.writeDriveLibrarySnapshot.mock.calls.length]).toEqual(before)
+  }else{
+   await a.sync();await b.sync();await a.sync()
+  }
+  for(const [d,id] of [[a,local.id],[b,remote.id]]){
+   const record=await d.library.get(id)
+   expect(record.bookmarks.map(x=>x.locator.value).sort()).toEqual([2,3])
+   expect(record.quotes.map(x=>x.id).sort()).toEqual(['note-2','note-3'])
+  }
+ })
+})
+
+it('replays a removal without quote text and accepts an explicit re-add', async()=>{
+ const a=device(),local=await add(a)
+ const quote={id:'annotation',text:'private passage',fraction:.4,createdAt:55}
+ await a.library.patch(local.id,{quotes:[quote]})
+ await a.sync()
+ const b=device(); await b.sync()
+ const [remote]=await b.library.listAll()
+ const send=async quotes=>{
+  await a.library.patch(local.id,{quotes})
+  a.backup.markBookChanged('account',local.id,['quotes'])
+  return a.backup.captureRoom('account')
+ }
+ const deleted=await send([])
+ expect(JSON.stringify(deleted.books[0].fields.quotes)).not.toContain(quote.text)
+ await b.backup.receiveSnapshot('account',deleted)
+ expect((await b.library.get(remote.id)).quotes).toEqual([])
+ const added=await send([quote])
+ await b.backup.receiveSnapshot('account',added)
+ await b.backup.receiveSnapshot('account',deleted)
+ expect((await b.library.get(remote.id)).quotes.map(x=>x.text)).toEqual([quote.text])
+})

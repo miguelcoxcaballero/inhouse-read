@@ -197,3 +197,14 @@ La compilación 1.9.13 repitió los seis avances con 37 lecturas del mismo color
 ### Incidencia de marcadores y citas concurrentes en 1.9.12
 
 Dos almacenes IndexedDB independientes parten del mismo libro. Cada uno añade un marcador y una cita sin ver lo que hizo el otro. Tras sincronizar A → B → A con manifiestos Drive simulados, los dos almacenes terminan sin el marcador ni la cita de A. La prueba de entrega directa pone en cola el marcador de A mientras B añade otro y quita el original. Tras intercambiar sus capturas, ambos terminan con el marcador de B y pierden el de A, sin lecturas ni escrituras de Drive en esa fase. El registro compartido decide actualmente sobre la lista entera. La incidencia queda abierta hasta verificar una convergencia que conserve las altas concurrentes y respete la retirada explícita.
+
+
+## 1.9.14 · Marcadores y citas concurrentes
+
+El informe de la versión 1.9.12 reproduce una pérdida de elementos al resolver toda una lista con una fecha única. Se conserva el formato value, at y device de cada campo. El registro opcional placeClocks asigna una fecha y un dispositivo a cada elemento, incluidas las retiradas observadas. Las citas se identifican por id y los marcadores por localizador o, si no lo tienen, fracción. No aplicar el algoritmo a listas con identidades duplicadas ni inventar retiradas de listas antiguas. Dos registros antiguos mantienen la resolución anterior. Un cambio directo en cola todavía no se ha visto en el dispositivo y no puede interpretarse como una eliminación local.
+
+Antes de publicar en Pages, comprobar dos almacenes independientes con Drive simulado, entrega directa simultánea y entrega repetida tras quitar y reponer una cita. También se exige la suite de CloudSync. Queda por verificar el recorrido separado del fichero de progreso de Drive, los límites de 100 marcadores y 200 citas, la convivencia con clientes antiguos que escriban y los conflictos del mismo elemento. No certificar la ausencia de pérdidas. No hay migración destructiva ni eliminación de documentos. Para revertir, restaurar los módulos de copia de 6e0a346 y preservar los manifiestos.
+
+[Medición de portadas 1.9.11](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49133744412/job/151148019898) con 1024 entradas. Claves SHA-256 idénticas. Referencia 99,5 / 73,5 / 77,8 / 67,6 / 57 ms y pico RSS 372404 KiB. Candidato 50,4 / 53,3 / 77,5 / 62,2 / 56,3 ms y pico 203932 KiB. Medianas 73,5 y 56,3 ms. No son mediciones de Android. La verificación pública de esa versión no obtuvo el recurso en 420 s y la siguiente versión ya estaba publicada al reintentar.
+
+El fallo de live-room-sync en 1.9.10 registró dos subidas de PDF con el mismo MD5 e identificadores diferentes en el Drive simulado. No fusionar por checksum, puede haber copias deliberadas. En 1.9.7 y 1.9.8 se reprodujeron los fallos de inercia y de giro a densidad alta. Se mantiene la investigación sin alterar aserciones.
