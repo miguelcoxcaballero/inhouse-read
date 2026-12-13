@@ -2241,8 +2241,9 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // with its size, from what the view knows (rust-ui/src/scene_plan.rs).
       // When a fixed-zoom pan reaches the edge of its cached image, capture a
       // new margin once. The next samples can translate it at native density.
+      // The paint below includes lamp updates needed by this viewport.
       const keepInspection = inspectionContext && !roomObjectsMoving && !moving && !overlayInsertion &&
-        (!inspectionMoving || (rebaseInspection && !contentDirty && !lampRefresh));
+        (!inspectionMoving || (rebaseInspection && !contentDirty));
       sceneView.paintPlan((keepInspection ? 1 : 0) |
         (inspectionOverviewContext && !(held & 32) ? 2 : 0), viewportRatio, frameLayout.canvas ? frameLayout.canvas.left : NaN,
         frameLayout.canvas ? frameLayout.canvas.top : NaN, captureOut, fullDensity);

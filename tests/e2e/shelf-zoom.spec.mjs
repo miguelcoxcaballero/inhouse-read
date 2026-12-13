@@ -179,16 +179,21 @@ test('zoom-in draws screen-density pixels during the gesture and after release',
   await expect(scene).not.toHaveAttribute('data-moving-paint','3');
 });
 
-test('reuses new full-density tiles after panning beyond the first tile',async ({page},testInfo)=>{
+test('reuses new full-density tiles after panning across a lit shelf',async ({page},testInfo)=>{
   test.setTimeout(120_000);
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.addInitScript(()=>{
     localStorage.setItem('inhouse-read-shelf-view','isometric');
     localStorage.setItem('inhouse-read-shelf-plants','[]');
+    localStorage.setItem('inhouse-read-shelf-lamps',JSON.stringify([
+      {key:'lamp:pan-1',lampId:'tarnaby',shelf:1,x:.86,isOn:true},
+      {key:'lamp:pan-2',lampId:'tarnaby',shelf:2,x:.86,isOn:true},
+    ]));
   });
   await page.goto('/');
   const scene=page.locator('.ihr-bookshelf-scene');
   await expect(scene).toHaveAttribute('data-native-room-presentation','true',{timeout:45_000});
+  await expect(page.locator('.ihr-lamp')).toHaveCount(2);
   const {x,y,width}=await scene.boundingBox();
   const touch=await page.context().newCDPSession(page);
   await pinch(touch,x+width/2,y+90,100,200);
