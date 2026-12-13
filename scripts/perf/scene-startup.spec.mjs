@@ -53,18 +53,44 @@ test('scene startup cost', async ({ page }) => {
     const prototype = globalThis.WebGL2RenderingContext?.prototype;
     if (!prototype) return;
     const getProgramParameter = prototype.getProgramParameter;
-    const queries = window.shaderQueries = {};
+    const shaderSource = prototype.shaderSource;
+    const attachShader = prototype.attachShader;
+    const shaders = new WeakMap(), programs = new WeakMap();
+    const trace = window.shaderTrace = { queries:{}, materials:{}, firstFrame:null };
+    const record = (stats, key, ms) => {
+      const sample = stats[key] ??= {calls:0,totalMs:0,maxMs:0};
+      sample.calls++;
+      sample.totalMs += ms;
+      sample.maxMs = Math.max(sample.maxMs,ms);
+    };
+    prototype.shaderSource = function(shader, source) {
+      const kind = source.match(/^#define SHADER_TYPE (\S+)/m)?.[1];
+      const name = source.match(/^#define SHADER_NAME (\S+)/m)?.[1];
+      if (kind) shaders.set(shader, name && name !== kind ? `${kind} ${name}` : kind);
+      return shaderSource.call(this,shader,source);
+    };
+    prototype.attachShader = function(program, shader) {
+      if (shaders.has(shader)) programs.set(program,shaders.get(shader));
+      return attachShader.call(this,program,shader);
+    };
     prototype.getProgramParameter = function(program, parameter) {
       const start = performance.now();
       try { return getProgramParameter.call(this,program,parameter); }
       finally {
         const ms = performance.now() - start;
-        const query = queries[parameter] ??= {calls:0,totalMs:0,maxMs:0};
-        query.calls++;
-        query.totalMs += ms;
-        query.maxMs = Math.max(query.maxMs,ms);
+        const label = programs.get(program) ?? '(without material label)';
+        const byMaterial = trace.materials[label] ??= {};
+        record(trace.queries,parameter,ms);
+        record(byMaterial,parameter,ms);
       }
     };
+    const observer = new MutationObserver(records => {
+      if (records.some(({ target }) => target.classList?.contains('ihr-bookshelf-scene') && Number(target.dataset.renderCount) > 0)) {
+        trace.firstFrame = structuredClone({ at:performance.now(), queries:trace.queries, materials:trace.materials });
+        observer.disconnect();
+      }
+    });
+    observer.observe(document,{subtree:true,attributes:true,attributeFilter:['data-render-count']});
   });
   await seed(page);
   await page.reload(); await quiet(page);
@@ -83,8 +109,8 @@ test('scene startup cost', async ({ page }) => {
     const { profile } = await session.send('Profiler.stop');
     await session.send('Emulation.setCPUThrottlingRate', { rate:1 });
     if (process.env.PERF_OUT) await writeFile(`${process.env.PERF_OUT}.${round}.cpuprofile`, JSON.stringify(profile));
-    const shaderQueries = TRACE_SHADER ? await page.evaluate(()=>window.shaderQueries) : undefined;
-    results.push({ round, firstFrameMs, quietMs, shaderQueries });
+    const shaderTrace = TRACE_SHADER ? await page.evaluate(()=>window.shaderTrace) : undefined;
+    results.push({ round, firstFrameMs, quietMs, shaderQueries:shaderTrace?.queries, shaderTrace });
     console.log(`startup #${round}: first scene frame ${firstFrameMs} ms, quiet ${quietMs} ms`);
     await session.detach();
   }
