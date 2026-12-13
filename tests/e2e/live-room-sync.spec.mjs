@@ -211,19 +211,22 @@ test('open readers share concurrent bookmarks and quotes before the Drive backup
       await expect.poll(async()=>(await book(page)).bookmarkPages,{timeout:5000}).toEqual([2]);
       await expect(marks(page)).toHaveCount(1);
       await expect(marks(page).filter({hasText:'Página 2'})).toBeVisible();
+      await page.getByRole('button',{name:'Cerrar opciones de lectura'}).click();
     }
-    const quotes=await Promise.all([a,b].map(async page=>{
-      const text=await page.evaluate(()=>{
-        const span=Array.from(document.querySelectorAll('.pdf-text-layer span'))
-          .find(node=>node.textContent?.includes('Reading journey.'));
-        if (!span) return '';
-        const range=document.createRange();range.selectNodeContents(span);
+    const quotes=await Promise.all([[a,4],[b,2]].map(async ([page,number])=>{
+      const layer=page.locator('.pdf-text-layer');
+      await expect(layer).toContainText(`Reading journey. Page ${number}.`);
+      const span=layer.locator('span').filter({hasText:`Page ${number}.`}).first();
+      const text=await span.evaluate(node=>{
+        const range=document.createRange();range.selectNodeContents(node);
         const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
         return selection.toString().trim();
       });
       expect(text).toBeTruthy();
+      await page.locator('#reader-location').click();
       await page.getByRole('tab',{name:'Citas',exact:true}).click();
       await page.getByRole('button',{name:'Guardar cita',exact:true}).click();
+      await expect.poll(async()=>(await book(page)).quoteTexts,{timeout:5000}).toContain(text);
       return text;
     }));
     expect(new Set(quotes).size).toBe(2);
@@ -243,6 +246,9 @@ test('open readers share concurrent bookmarks and quotes before the Drive backup
       record:await book(page).catch(()=>null),
       wire:await page.evaluate(()=>globalThis.__roomSnapshots).catch(()=>null)
     })));
+    console.log('Concurrent reader state',JSON.stringify(devices.map(({record,wire})=>({record,
+      received:wire?.received.slice(-8),sent:wire?.sent.slice(-8)
+    }))));
     await info.attach('concurrent-reader-places',{body:JSON.stringify(devices),contentType:'application/json'});
     throw error;
   }finally{releaseWrites();for(const context of contexts)await context.close();}
