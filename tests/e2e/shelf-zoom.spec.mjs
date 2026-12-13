@@ -164,6 +164,68 @@ test('zoom-in draws screen-density pixels during the gesture and after release',
   await expect(scene).not.toHaveAttribute('data-moving-paint','3');
 });
 
+test('reuses new full-density tiles after panning beyond the first tile',async ({page},testInfo)=>{
+  test.setTimeout(120_000);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.addInitScript(()=>{
+    localStorage.setItem('inhouse-read-shelf-view','isometric');
+    localStorage.setItem('inhouse-read-shelf-plants','[]');
+  });
+  await page.goto('/');
+  const scene=page.locator('.ihr-bookshelf-scene');
+  await expect(scene).toHaveAttribute('data-native-room-presentation','true',{timeout:45_000});
+  const {x,y,width}=await scene.boundingBox();
+  const touch=await page.context().newCDPSession(page);
+  await pinch(touch,x+width/2,y+90,100,200);
+  await expect(scene).toHaveAttribute('data-inspection-zoom','2.0000',{timeout:30_000});
+  await expect(scene).toHaveAttribute('data-inspection-moving','false');
+  const sample=()=>scene.evaluate(canvas=>{
+    const room=document.querySelector('.ihr-bookshelf-native-room-canvas');
+    const rect=room?.getBoundingClientRect();
+    return {pan:JSON.parse(canvas.dataset.inspectionPan)[0],
+      sceneFrames:Number(canvas.dataset.renderCount||0),
+      draws:Number(canvas.dataset.snapshotRenderCount||0),
+      composed:Number(canvas.dataset.inspectionCompositorFrames||0),
+      density:rect?.width&&rect?.height?Math.min(room.width/rect.width,room.height/rect.height):0};
+  });
+  const before=await sample(), frames=[];
+  await scene.evaluate(()=>{
+    const gl=document.querySelector('.ihr-bookshelf-native-room-canvas').getContext('webgl2');
+    const copy=gl.copyTexSubImage2D.bind(gl);
+    window.panCopies=0;
+    gl.copyTexSubImage2D=(...args)=>{window.panCopies++;return copy(...args);};
+  });
+  const finger=(type,offset)=>touch.send('Input.dispatchTouchEvent',{
+    type,touchPoints:type==='touchEnd'?[]:[point(1,x+120+offset,y+150)]
+  });
+  await finger('touchStart',0);
+  for(let i=1;i<=16;i++) {
+    const offset=18*(i<=9?i:18-i);
+    const previous=frames.at(-1)||before;
+    await finger('touchMove',offset);
+    await expect.poll(async()=>{
+      const current=await sample();
+      return current.sceneFrames>previous.sceneFrames && Math.abs(current.pan-before.pan-offset)<1;
+    },{timeout:12_000}).toBe(true);
+    frames.push(await sample());
+    if(i===4) {
+      const pixels=await scene.evaluate(canvas=>[
+        canvas,document.querySelector('.ihr-bookshelf-inspection-snapshot')
+      ].map(output=>output.getContext('2d').getImageData(output.width>>1,output.height>>1,1,1).data[3]));
+      expect(pixels.every(alpha=>alpha>0)).toBe(true);
+    }
+  }
+  const copies=await page.evaluate(()=>window.panCopies);
+  await finger('touchEnd',0);
+  await expect(scene).toHaveAttribute('data-inspection-moving','false');
+  await testInfo.attach('full-density-pan-frames',{body:JSON.stringify({before,frames,copies}),contentType:'application/json'});
+  const after=frames.at(-1);
+  expect(frames.every(frame=>frame.density>=3)).toBe(true);
+  expect(after.draws-before.draws).toBeLessThanOrEqual(5);
+  expect(after.composed-before.composed).toBeGreaterThanOrEqual(10);
+  expect(copies).toBe(0);
+});
+
 test('keeps screen-density pixels through the animated shelf turn',async ({page})=>{
   test.setTimeout(60_000);
   await page.emulateMedia({reducedMotion:'no-preference'});

@@ -20,26 +20,26 @@ export function createShelfRenderSurface(renderer, cache) {
       gl.drawingBufferWidth === live.width && gl.drawingBufferHeight === live.height;
   }
 
-  function present(descriptor) {
+  function present(descriptor, copy = true) {
     live = null;
     const pixelWidth = Math.floor(descriptor.width * descriptor.ratio);
     const pixelHeight = Math.floor(descriptor.height * descriptor.ratio);
     const { sourceX, sourceY } = descriptor;
     if (!retained || !cache.exactFrame(descriptor) || sourceX < 0 || sourceY < 0 ||
       sourceX + pixelWidth > canvas.width || sourceY + pixelHeight > canvas.height) {
-      return cache.capture(slot,descriptor);
+      return copy ? cache.capture(slot,descriptor) : null;
     }
     const frame = { ...descriptor,pixelWidth,pixelHeight };
     live = { frame,width:canvas.width,height:canvas.height };
     if (isLive(frame)) return frame;
     live = null;
-    return cache.capture(slot,descriptor);
+    return copy ? cache.capture(slot,descriptor) : null;
   }
 
-  function archive(frame) {
+  function archive(frame, targetSlot = slot) {
     if (!isLive(frame)) return null;
-    const copy = cache.capture(slot,frame);
-    live = null;
+    const copy = cache.capture(targetSlot,frame);
+    if (copy) live = null;
     return copy;
   }
 

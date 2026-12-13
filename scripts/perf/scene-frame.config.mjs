@@ -17,7 +17,7 @@ export default defineConfig({
   workers: 1,
   globalSetup: './browser-lock.mjs',
   use: {
-    launchOptions: { executablePath: process.env.PERF_CHROME || '/opt/pw-browsers/chromium_headless_shell-1194/chrome-linux/headless_shell',
+    launchOptions: { executablePath: process.env.PERF_CHROME || undefined,
       args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
     baseURL: `http://127.0.0.1:${PORT}/inhouse-read/`
   },

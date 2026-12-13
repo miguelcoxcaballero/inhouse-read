@@ -487,8 +487,9 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     beforeBorrow:archiveNativeRoom,
     capture(rawContext) {
       const region = nativeRoomDisplay?.region;
-      if (region && roomSurface.isLive(nativeBaseFrame) && nativeRoomLease.isOwner()) {
-        copyRoomRegion(rawContext,region);
+      if (roomSurface.isLive(nativeBaseFrame) && nativeRoomLease.isOwner()) {
+        if (region) copyRoomRegion(rawContext,region);
+        else rust.scene_native_room_export(rawContext,canvas,renderer.domElement,nativeBaseFrame,nativeBaseMargin);
         return;
       }
       if (!nativeFrameCache.validFrame(nativeBaseFrame)) return;
@@ -516,9 +517,17 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       0,0,canvas.width,canvas.height);
   }
   function archiveNativeRoom() {
-    const frame = roomSurface?.archive(nativeRoomDisplay?.frame);
+    const liveFrame = nativeRoomDisplay?.frame;
+    if (!roomSurface?.isLive(liveFrame)) return;
+    const inspection = inspectionSnapshot?.nativeFrame === liveFrame;
+    const frame = roomSurface.archive(liveFrame,inspection ? nativeFineSlots[nativeFineSlotIndex] : undefined);
     if (!frame) return;
     nativeBaseFrame = nativeRoomDisplay.frame = frame;
+    if (inspection) {
+      inspectionSnapshot.nativeFrame = frame;
+      nativeFineFrame = frame;
+    }
+    if (nativeInspectionExportFrame === liveFrame) nativeInspectionExportFrame = frame;
   }
   function bindNativeSnapshot(output,capture) {
     const getContext=output.getContext,toDataURL=output.toDataURL,toBlob=output.toBlob;
@@ -531,7 +540,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   function captureNativeInspection(overview=false, captured=null) {
     const frame=overview?nativeOverviewExportFrame:nativeInspectionExportFrame,raw=overview?inspectionOverviewContext:inspectionContext;
     const revision=overview?nativeOverviewRevision:nativeInspectionRevision;
-    if (!nativeFrameCache?.validFrame(frame) || !raw || revision===(overview?nativeOverviewMaterialized:nativeInspectionMaterialized)) return null;
+    const live = roomSurface?.isLive(frame) && nativeRoomLease.isOwner();
+    if ((!live && !nativeFrameCache?.validFrame(frame)) || !raw || revision===(overview?nativeOverviewMaterialized:nativeInspectionMaterialized)) return null;
     // Only the immediately preceding new capture in this synchronous CSS
     // batch is reusable. Public 2D exports may have been edited by consumers,
     // so their retained canvases never supply a later independent export.
@@ -539,7 +549,10 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     const sourceContext=captured?.overview?inspectionOverviewContext:inspectionContext;
     const sourceRevision=captured?.overview?nativeOverviewRevision:nativeInspectionRevision;
     const sourceMaterialized=captured?.overview?nativeOverviewMaterialized:nativeInspectionMaterialized;
-    if (rust.scene_shared_capture(captured,overview,frame,raw,sourceFrame,sourceContext,sourceRevision,sourceMaterialized)) {
+    if (live) {
+      raw.clearRect(0,0,raw.canvas.width,raw.canvas.height);
+      raw.drawImage(renderer.domElement,0,0,raw.canvas.width,raw.canvas.height);
+    } else if (rust.scene_shared_capture(captured,overview,frame,raw,sourceFrame,sourceContext,sourceRevision,sourceMaterialized)) {
       raw.clearRect(0,0,raw.canvas.width,raw.canvas.height);
       raw.drawImage(sourceContext.canvas,0,0);
     } else {
@@ -2024,7 +2037,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // The fine frame already fills the viewport. Move its live canvas directly,
     // avoiding the framebuffer replay and 2D copy on the first finger sample.
     if(canPaintMoving && covers && nativeRoomDisplay?.frame===snapshot.nativeFrame &&
-        nativeFrameCache.validFrame(snapshot.nativeFrame) && nativeRoomLease.isOwner()) {
+        (roomSurface.isLive(snapshot.nativeFrame) || nativeFrameCache.validFrame(snapshot.nativeFrame)) && nativeRoomLease.isOwner()) {
       nativeRoomDisplay.inspection={scale,left,top};
       nativeCompositor=positionNativeRoom(renderer.domElement);
     }
@@ -2035,6 +2048,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     }
     if (!nativeCompositor) {
       const wasNativeOwner = Boolean(nativeRoomLease?.isOwner());
+      archiveNativeRoom();
       if(nativeRoomDisplay)nativeRoomDisplay.inspection=null;
       // The original CSS tiles now own this presentation. Materializing them
       // must not resize and restore a native room that is about to be hidden.
@@ -2081,7 +2095,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if (programsReady()) invalidate(false); else programsPoll = setTimeout(pollPrograms, 10);
   }
 
-  function draw(now = performance.now(), force = false) {
+  function draw(now = performance.now(), force = false, rebaseInspection = false) {
     pointerHit = null;
     // A frame nobody scheduled follows an event (a layout, a return, a drop, a flush).
     if (!raf) censusStale = true;
@@ -2204,7 +2218,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     shadowBounds.min.set(shadowOut[0], shadowOut[1], shadowOut[2]); shadowBounds.max.set(shadowOut[3], shadowOut[4], shadowOut[5]);
     // Scrolling creates and releases culled models: those change the casters.
     const inspectionMoving = canPaintMoving && sceneView.moving;
-    const shadowMotion = furnitureMoving || shelfMoving || trashMoving || inspectionMoving;
+    const roomObjectsMoving = furnitureMoving || shelfMoving || trashMoving;
+    const shadowMotion = roomObjectsMoving || inspectionMoving;
     const shadowRefresh = lighting.update({ width:sceneWidth, viewportHeight:viewSizes[0], scroll, depth, bounds:shadowBounds,
       dirty:contentDirty, moving:shadowMotion, transform:furniture.matrixWorld,
       forceRefit:sceneView.takeRefit() });
@@ -2221,7 +2236,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // at every usual ratio (1, 1.25, 1.5, 2, 2.5), so it is shown uncomposed.
       // Whether the painted room is kept for the fingers (8) and as the fitted overview (16) is decided
       // with its size, from what the view knows (rust-ui/src/scene_plan.rs).
-      sceneView.paintPlan((inspectionContext && !shadowMotion && !moving && !overlayInsertion ? 1 : 0) |
+      // When a fixed-zoom pan reaches the edge of its cached image, capture a
+      // new margin once. The next samples can translate it at native density.
+      const keepInspection = inspectionContext && !roomObjectsMoving && !moving && !overlayInsertion &&
+        (!inspectionMoving || (rebaseInspection && !contentDirty && !lampRefresh));
+      sceneView.paintPlan((keepInspection ? 1 : 0) |
         (inspectionOverviewContext && !(held & 32) ? 2 : 0), viewportRatio, frameLayout.canvas ? frameLayout.canvas.left : NaN,
         frameLayout.canvas ? frameLayout.canvas.top : NaN, captureOut, fullDensity);
       const margin = captureOut[0], renderWidth = captureOut[1], renderHeight = captureOut[2], grid = captureOut[3];
@@ -2237,6 +2256,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       withRendererPresentation(renderer,nativeRoomLease,()=>{
       // Reuse the same framebuffer for movement when it has enough pixels.
       const activePaint = shadowMotion || moving;
+      if (!cacheInspection && roomSurface?.isLive(nativeInspectionExportFrame)) archiveNativeRoom();
       if ((nativeCaptureAligned || nativeCapturePhysical) && !cacheInspection && !overlayInsertion && !(held & 8) &&
         (activePaint || !sceneView.isometric) && paintRoomRegion(renderWidth, renderHeight, fullDensity?viewportRatio:0, activePaint)) return;
       // DPR and size change together, without full intermediate buffers.
@@ -2266,10 +2286,13 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // Capture its observed resolved buffer; never round it up to the 2D size.
       const captureDescriptor=nativeCaptureAligned?descriptor:nativeCapturePhysical &&
         {...nativeCapturePhysical,pixelWidth:renderer.getContext().drawingBufferWidth,pixelHeight:renderer.getContext().drawingBufferHeight};
-      const nativeFrame=captureDescriptor && nativeFrameCache.capture(cacheInspection?nativeFineSlots[fineSlotIndex]:nativeRoomSlot,captureDescriptor);
+      // The moving tile belongs to the canvas until a reader or an export needs a retained copy.
+      const liveTile = captureDescriptor && cacheInspection && inspectionMoving && nativeRoomLease.isOwner() &&
+        roomSurface.present({...captureDescriptor,sourceX:0,sourceY:0},false);
+      const nativeFrame=captureDescriptor && (liveTile || nativeFrameCache.capture(cacheInspection?nativeFineSlots[fineSlotIndex]:nativeRoomSlot,captureDescriptor));
       if(nativeFrame && cacheInspection) { nativeFineSlotIndex=fineSlotIndex;nativeFineFrame=nativeFrame; }
       if(nativeFrame) {
-        nativeFrameCache.prepare();
+        if (!liveTile) nativeFrameCache.prepare();
         nativeBaseFrame=nativeFrame;nativeBaseMargin=margin;
         nativeRoomDisplay={frame:nativeFrame,margin};nativeRoomLease.markDirty();
       } else {
@@ -2404,7 +2427,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
 
   // A frame at once, in place of the one that was scheduled.
   function stopFrame() { cancelAnimationFrame(raf); raf = 0; }
-  function drawNow(now) { stopFrame(); draw(now); }
+  function drawNow(now, rebaseInspection = false) { stopFrame(); draw(now, false, rebaseInspection); }
 
   function noteInspectionDirty(source) {
     showData('inspectionDirtySource', source);
@@ -2677,6 +2700,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     getInspectionView,
     setInspectionView(view,{moving=false,renderNow=false}={}) {
       if (disposed || !sceneView.canInspect()) return getInspectionView();
+      const previousZoom = sceneView.zoom;
       sceneView.setInspection(view.zoom, view.panX, view.panY, Boolean(moving));
       if (pageSuspended || document.visibilityState === 'hidden') { drawPending = true; return getInspectionView(); }
       if (!sceneView.moving && inspectionQualityDirty) {
@@ -2687,7 +2711,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
         return getInspectionView();
       }
       shelfSnapshotDirty = true;
-      if (renderNow) { drawNow(); }
+      if (renderNow) { drawNow(undefined, moving && previousZoom > 1 && sceneView.zoom === previousZoom); }
       else invalidate(false);
       return getInspectionView();
     },

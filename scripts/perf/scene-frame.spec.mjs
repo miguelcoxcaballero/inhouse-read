@@ -143,7 +143,9 @@ async function measured(page, session, run, rate) {
   await session.send('Emulation.setCPUThrottlingRate', { rate:1 });
   const sorted = frames.filter(value => value > 0).sort((a, b) => a - b);
   const pick = q => sorted.length ? Number(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))].toFixed(3)) : null;
-  return { work, frames:sorted.length, medianMs:pick(.5), p90Ms:pick(.9), maxMs:pick(1), totalMs:Number(sorted.reduce((a, b) => a + b, 0).toFixed(2)), profile:summarize(profile) };
+  const nearestRank = percentile => sorted.length ? Number(sorted[Math.ceil(percentile * sorted.length) - 1].toFixed(3)) : null;
+  return { work, frames:sorted.length, medianMs:pick(.5), p90Ms:pick(.9), p50Ms:nearestRank(.5), p95Ms:nearestRank(.95), p99Ms:nearestRank(.99),
+    maxMs:pick(1), totalMs:Number(sorted.reduce((a, b) => a + b, 0).toFixed(2)), profile:summarize(profile) };
 }
 
 const scenarios = {
