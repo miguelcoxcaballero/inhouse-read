@@ -190,9 +190,13 @@ En una repetición instrumentada, el navegador enlazó 29 programas antes de que
 
 Con 1000 libros sintéticos en la misma compilación, Chromium con SwiftShader y CPU limitada 4× tardó 204 106 ms hasta el primer cuadro de la escena y 250 497 ms hasta que quedó quieta. Había compilaciones y suites de navegador concurrentes en el entorno. En el perfil muestreado, `drawImage` acumuló 30,4 s, la reflexión de programas 13,6 s y la decodificación de texto 12,9 s. Casi todo el tiempo de `drawImage` pasó por el envoltorio de capturas nativas, que también intercepta las copias 2D ordinarias. Hace falta separar esos orígenes antes de atribuir el coste a las transferencias WebGL. Este dato registra un caso de estrés y queda fuera de las comparaciones de latencia física.
 
+Con 160 libros, el instrumento `PERF_TRACE_CANVAS=1` midió 1280 copias entre lienzos HTML, 0,92 s acumulados en `drawImage` y 7,22 s en 30 consultas de uniformes. En ese perfil hubo 27,53 s hasta el primer cuadro y 30,15 s hasta quedar quieta. Cambian la biblioteca y la carga del equipo respecto al caso de 1000 libros.
+
 ### Densidad de la vista previa de la estantería
 
 En un viewport móvil de 390 × 844 CSS px a DPR 3, una caché con la clave correcta y un PNG de 390 × 844 px aparecía en 1.9.13 mientras WASM seguía retenido. La prueba nueva espera a que se decodifique antes de comprobar el DOM. El navegador mostró un elemento de vista previa en la referencia y ninguno en el candidato. El candidato conserva los PNG válidos. El recorrido web a DPR 1 reutilizó exactamente los 228 206 bytes guardados y luego abrió el libro desde la estantería interactiva.
+
+Con la compilación 1.9.14 pasaron las dos pruebas a DPR 3. La vista válida rellenó 390 × 783 CSS px con el PNG de 1170 × 2349 px y mantuvo los 1 343 731 bytes guardados. La vista inicial estaba disponible a los 472,3 ms del reloj del navegador incluso con WASM retenido. Después se comprobó la apertura del libro con teclado desde la estantería viva. La primera ejecución positiva había completado las aserciones y fallado al cerrar el contexto por compartir el directorio de trazas. La repetición usó un directorio dedicado.
 
 ### Continuidad al pasar una página física de PDF
 
