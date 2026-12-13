@@ -326,7 +326,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   }
   function publishRoomMotion(now, quiet) {
     if (arranging && !motionGesture) {
-      acknowledgeRoom(roomCheckpoint);
+      // Checkpoint installation and identity updates have already computed
+      // the base. Reuse it for the first motion packet.
       if (!parallelMoves) roomMotion.clear('');
       installedRoom = null; pendingCloudPhysics = null;
       motionBase = roomRevision; entryFrame.motionBegin();

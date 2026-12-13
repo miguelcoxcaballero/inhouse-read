@@ -3,7 +3,19 @@ import * as THREE from 'three';
 import { createBookshelfScene } from '../../src/js/bookshelf-scene.js';
 import { createNativeRendererPresentation } from '../../src/js/native-renderer-presentation.js';
 
-const gpu = vi.hoisted(() => ({ renderer:null, scene:null, creations:0, contextLost:false }));
+const gpu = vi.hoisted(() => ({ renderer:null, scene:null, creations:0, contextLost:false, roomRevisions:[] }));
+vi.mock('../../src/js/rust-shelf.js', async importOriginal => {
+  const actual = await importOriginal();
+  let instrumented;
+  return { ...actual, needRustShelf:() => instrumented ??= {
+    ...actual.needRustShelf(),
+    room_physics_revision(...args) {
+      const revision = actual.needRustShelf().room_physics_revision(...args);
+      gpu.roomRevisions.push(revision);
+      return revision;
+    },
+  }};
+});
 vi.mock('../../src/js/book-model.js', async () => {
   const Three = await import('three'); let ratio = 1; const size = new Three.Vector2();
   gpu.renderer = { domElement:document.createElement('canvas'), shadowMap:{},
@@ -39,7 +51,7 @@ const adopt = (previous, next) => shelf.adoptMetadataRecords?.(previous, next) ?
 const model = id => gpu.scene.getObjectByName(`book:${id}`);
 
 beforeEach(async () => {
-  frames = new Map(); clock = 0; height = 700; foreign = null; gpu.contextLost = false; gpu.creations = 0;
+  frames = new Map(); clock = 0; height = 700; foreign = null; gpu.contextLost = false; gpu.creations = 0; gpu.roomRevisions = [];
   let serial = 0;
   vi.stubGlobal('requestAnimationFrame', callback => { const id = ++serial; frames.set(id, callback); return id; });
   vi.stubGlobal('cancelAnimationFrame', id => frames.delete(id));
@@ -105,8 +117,12 @@ describe('scene metadata adoption validates a complete clean batch before mutati
       shelf.invalidate(); shelf.flush({ force:true }); drain();
       const next = books.map(book => ({ ...book, progressUpdatedAt:13 })); expect(adopt(books, next)).toBe(true);
       shelf.invalidate(); shelf.flush({ force:true }); drain();
+      const latestRevision = gpu.roomRevisions.at(-1), revisionCount = gpu.roomRevisions.length;
       room.classList.add('is-arranging'); entries[0].node.classList.add('is-dragging');
       clock += 100; shelf.invalidate(); shelf.flush({ force:true });
+      expect(latestRevision).toMatch(/^room-/);
+      expect(packets.at(-1).base).toBe(latestRevision);
+      expect(gpu.roomRevisions).toHaveLength(revisionCount);
       const before = packets.at(-1).poses.find(row => row[0] === 'book:drive:drive-a'), snapshot = [...before];
       expect(before).toHaveLength(10);
       shelf.updateEntry(entries[0].node, { ...next[0], driveFileId:'replacement-drive' }, entries[0].style);
