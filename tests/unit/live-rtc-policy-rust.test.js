@@ -8,9 +8,9 @@ function channel(label='inhouse-read-interactive-v1'){
 }
 function fixture(){
   const s={account:'account',own:'self',peers:new Map(),signals:{},native:{
-    connected:vi.fn(),failed:vi.fn(),latest:null,receiveMotion:vi.fn(),signal:vi.fn((id,wire)=>wire),peerCount:0,connectedCount:0},tabs:{postMessage:vi.fn()}};
+    connected:vi.fn(),failed:vi.fn(),checkpointParts:vi.fn(()=>[]),receiveMotion:vi.fn(),signal:vi.fn((id,wire)=>wire),peerCount:0,connectedCount:0},tabs:{postMessage:vi.fn()}};
   const p={id:'remote',pc:{remoteDescription:null,localDescription:null},open:true,lastReceived:0,healthAt:0,
-    stream:{queue:vi.fn(()=>true),next:vi.fn(),receive:vi.fn(),free:vi.fn()}};
+    stream:{queue:vi.fn(()=>true),queueCheckpoint:vi.fn(()=>true),next:vi.fn(),receive:vi.fn(),free:vi.fn()}};
   s.peers.set(p.id,p);
   const host={valid:vi.fn(owner=>owner===s),now:()=>1000,clock:()=>0,utf8:encode,decode,
     failed:vi.fn(),arm:vi.fn(),motion:vi.fn(),cancelTimer:vi.fn(),disconnected:vi.fn(),
@@ -50,8 +50,10 @@ describe('Rust RTC channel policy',()=>{
     const{s,p,host}=fixture(),c=p.interactive=channel();p.open=false;
     rust.live_transport_channel_event(s,p,c,'interactive','open',host);expect(s.native.connected).not.toHaveBeenCalled();
     const room=p.channel=channel('inhouse-read-room-v1');
+    s.native.checkpointParts.mockReturnValue(['first','second']);
     rust.live_transport_channel_event(s,p,room,'room','open',host);
     expect(s.native.connected).toHaveBeenCalledWith('remote');expect(host.arm).toHaveBeenCalledWith(s,2000,'health',p);
+    expect(p.stream.queueCheckpoint).toHaveBeenCalledExactlyOnceWith([encode('first'),encode('second')]);
     s.peers.delete('remote');rust.live_transport_channel_event(s,p,room,'room','close',host);expect(host.failed).not.toHaveBeenCalled();
   });
   it('answers pings, ignores pongs and forwards motion except to its sender/origin',()=>{
