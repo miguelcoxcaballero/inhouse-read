@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.10 — Liberación del lienzo de portada PDF
+
+El lector libera el lienzo temporal al terminar de generar una portada PDF y cuando el renderizado se cancela o falla. La portada conserva sus dimensiones y la calidad de codificación JPEG.
+
 ## 1.9.9 — Papel nocturno al abrir desde el modo oscuro
 
 Si todavía no has elegido un color de página, el lector usa papel nocturno con la aplicación en modo oscuro. Si ya tienes un tema de lectura, se conserva. El color inicial se calcula sin guardar ni sincronizar una preferencia nueva.

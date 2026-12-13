@@ -927,6 +927,7 @@ pub fn pdf_cover(s: JsValue, options: JsValue) -> Promise {
             let task = task.clone();
             Closure::<dyn FnMut() -> Result<(), JsValue>>::new(move || { let task = task.borrow().clone(); method_opt(&task, "cancel", &[]).map(|_| ()) })
         };
+        let mut canvas = JsValue::UNDEFINED;
         let attempt: Result<JsValue, JsValue> = async {
             let page = settled(method(&doc, "getPage", &[&1.into()])?).await?;
             if !current(&s, &retained) { return Ok(JsValue::NULL); }
@@ -937,7 +938,7 @@ pub fn pdf_cover(s: JsValue, options: JsValue) -> Promise {
             let (width, height) = (num(&get(&viewport, "width")), num(&get(&viewport, "height")));
             let scale = jmin(jmin(3.0, 1600.0 / jmax(width, height)), 1200.0 / width);
             let thumb = method(&page, "getViewport", &[&scale_of(scale)?])?;
-            let canvas = method(&document(), "createElement", &[&"canvas".into()])?;
+            canvas = method(&document(), "createElement", &[&"canvas".into()])?;
             set(&canvas, "width", &get(&thumb, "width"))?;
             set(&canvas, "height", &get(&thumb, "height"))?;
             method_opt(&signal, "addEventListener", &[&"abort".into(), cancel.as_ref(), &plain(&[("once", JsValue::TRUE)])?])?;
@@ -954,6 +955,10 @@ pub fn pdf_cover(s: JsValue, options: JsValue) -> Promise {
             Ok(if current(&s, &retained) { blob } else { JsValue::NULL })
         }.await;
         let outcome = match attempt { Err(error) => if !current(&s, &retained) { Ok(JsValue::NULL) } else { Err(error) }, done => done };
+        // The render and both encoders have finished using this private raster.
+        let released = if absent(&canvas) { Ok(()) } else {
+            set(&canvas, "width", &0.into()).and_then(|_| set(&canvas, "height", &0.into()))
+        };
         method_opt(&signal, "removeEventListener", &[&"abort".into(), cancel.as_ref()])?;
         if truthy(&retained) {
             let left = num(&get(&retained, "count")) - 1.0;
@@ -968,7 +973,7 @@ pub fn pdf_cover(s: JsValue, options: JsValue) -> Promise {
                 }
             }
         }
-        outcome
+        outcome.and_then(|value| released.map(|()| value))
     })
 }
 

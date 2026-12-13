@@ -33,14 +33,20 @@ beforeEach(async () => {
 afterEach(()=>{reader.close();vi.restoreAllMocks();vi.unstubAllGlobals();document.body.innerHTML='';});
 describe('optional PDF cover render cancellation', () => {
   it('keeps the original 900x600 raster, viewport and JPEG quality on success', async () => {
+    let encodedSize;
+    encode.mockImplementationOnce(function(callback){
+      encodedSize=[this.width,this.height];
+      callback(new Blob(['HD'],{type:'image/jpeg'}));
+    });
     const controller=new AbortController();
     const blob=await reader.getCoverBlob({signal:controller.signal});
     expect(blob.type).toBe('image/jpeg');
     expect(state.getPage).toHaveBeenCalledWith(1);
     const args=page.render.mock.calls[0][0];
     expect(args.viewport).toEqual({width:900,height:600});
-    expect(args.canvasContext.canvas.width).toBe(900);expect(args.canvasContext.canvas.height).toBe(600);
+    expect(encodedSize).toEqual([900,600]);
     expect(encode).toHaveBeenCalledWith(expect.any(Function),'image/jpeg',0.9);
+    expect([args.canvasContext.canvas.width,args.canvasContext.canvas.height]).toEqual([0,0]);
   });
   it('skips page retrieval, rendering and encoding when already aborted', async () => {
     const controller=new AbortController();controller.abort();
@@ -61,6 +67,16 @@ describe('optional PDF cover render cancellation', () => {
     expect(cancel).toHaveBeenCalledOnce();
     expect(await cover).toBeNull();controller.abort();
     expect(cancel).toHaveBeenCalledOnce();expect(encode).not.toHaveBeenCalled();expect(remove).toHaveBeenCalledWith('abort',expect.any(Function));
+    const canvas=page.render.mock.calls[0][0].canvasContext.canvas;
+    expect([canvas.width,canvas.height]).toEqual([0,0]);
+  });
+  it('releases the cover raster on a rendering error and preserves the original error', async () => {
+    const error=new Error('PDF cover render failed');
+    page.render.mockImplementationOnce(()=>({promise:Promise.reject(error),cancel:vi.fn()}));
+    await expect(reader.getCoverBlob()).rejects.toBe(error);
+    const canvas=page.render.mock.calls[0][0].canvasContext.canvas;
+    expect([canvas.width,canvas.height]).toEqual([0,0]);
+    expect(encode).not.toHaveBeenCalled();
   });
   it('discards an encoding result when cancellation arrives after the PDF render', async () => {
     const controller=new AbortController();let complete;
