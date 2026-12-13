@@ -77,6 +77,28 @@ describe.each(['legacy','Rust'])('%s reader actions',name=>{
   await actions.search('x');expect(status.textContent).toBe('No se pudo buscar.');host.reader.clearSearch=null;actions.endSearch();expect(host.searchActive).toBe(false)
  })
 })
+it('serializes place edits against the last successful reader snapshot', async () => {
+ engine='Rust'
+ const {host,actions,events}=setup()
+ host.placeWrites={ observed:{bookmarks:[],quotes:[]} }
+ let rejectFirst
+ const blocked=new Promise((_,reject)=>{rejectFirst=reject})
+ host.persist=vi.fn().mockReturnValueOnce(blocked).mockResolvedValue(undefined)
+ const first=actions.addBookmark()
+ await tick()
+ host.location={fraction:.75,locator:{kind:'pdf-page',value:4}}
+ const second=actions.addBookmark()
+ await tick()
+ expect(host.persist).toHaveBeenCalledOnce()
+ rejectFirst(new Error('disk'))
+ await Promise.all([first,second])
+ expect(events).toContainEqual(['error','No se pudieron guardar los marcadores.'])
+ expect(host.persist.mock.calls[1][1].bookmarks.map(place=>place.locator.value)).toEqual([4,3])
+ expect(host.persist.mock.calls[1][2].bookmarks).toEqual([])
+ await actions.addBookmark()
+ expect(host.persist.mock.calls[2][1].bookmarks.map(place=>place.locator.value)).toEqual([3])
+ expect(host.persist.mock.calls[2][2].bookmarks.map(place=>place.locator.value)).toEqual([4,3])
+})
 it('matches two hundred mixed command sequences against the original implementation',async()=>{
  vi.spyOn(Date,'now').mockReturnValue(1234)
  for(let trial=0;trial<200;trial++){

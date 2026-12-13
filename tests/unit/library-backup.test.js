@@ -112,6 +112,33 @@ describe('complete Drive library backup across independent devices', () => {
     expect(await b.library.get(bBook.id)).toMatchObject({ title:'Changed title', shelfOrder:22 })
     expect(await a.library.listAll()).toHaveLength(2)
   })
+  it('applies the open reader edit to the latest stored bookmarks', async () => {
+    const mobile = device(), original = await add(mobile)
+    const old = original.bookmarks[0]
+    const peer = { fraction:.22, locator:{ kind:'cfi', value:'epubcfi(/6/2)' }, createdAt:2002 }
+    const local = { fraction:.38, locator:{ kind:'cfi', value:'epubcfi(/6/4)' }, createdAt:2010 }
+    const quotes=Array.from({ length:150 },(_,index)=>({ id:`quote-${index}`, text:`Saved passage ${index}` }))
+    await mobile.library.patch(original.id,{ bookmarks:[peer,old], quotes })
+    const saved = await mobile.library.patch(original.id,{ bookmarks:[local], quotes:[] },{
+      readingPlacesBefore:{ bookmarks:[old], quotes:[] }
+    })
+    expect(saved.bookmarks).toEqual([local,peer])
+    expect(saved.quotes).toEqual(quotes)
+  })
+
+  it('retains existing marks beyond the reader display cap until explicitly removed', async () => {
+    const mobile = device(), original = await add(mobile)
+    const page = value => ({ fraction:value/110, locator:{ kind:'pdf-page', value } })
+    const existing = Array.from({ length:105 },(_,index)=>page(index+1))
+    await mobile.library.patch(original.id,{ bookmarks:existing })
+    const visible = existing.slice(0,100)
+    const added = page(106)
+    const saved = await mobile.library.patch(original.id,{ bookmarks:[added,...visible.slice(0,99)] },{
+      readingPlacesBefore:{ bookmarks:visible }
+    })
+    expect(saved.bookmarks).toEqual([added,...existing])
+  })
+
   it('propagates explicit removal and an empty plant collection without deleting originals from Drive', async () => {
     const a=device(), book=await add(a); await a.sync()
     const b=device(); await b.sync()

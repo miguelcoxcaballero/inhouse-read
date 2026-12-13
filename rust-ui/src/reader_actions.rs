@@ -18,7 +18,24 @@ fn array(value:JsValue)->Array{value.unchecked_into()}
 #[wasm_bindgen]
 pub async fn reader_save_places(host:JsValue,fields:Function)->Result<(),JsValue>{
  let book=get(&host,"book")?;if !book.is_truthy(){return Ok(());}
- let result=async{let id=get(&get(&host,"book")?,"id")?;let data=fields.call0(&JsValue::UNDEFINED)?;wait(two(&host,"persist",&id,&data)).await}.await;
+ let result=async{
+  let id=get(&book,"id")?;
+  let data=fields.call0(&JsValue::UNDEFINED)?;
+  let state=get(&host,"placeWrites")?;
+  if !state.is_truthy(){return wait(two(&host,"persist",&id,&data)).await;}
+  let previous=get(&state,"pending")?;
+  let (owner,saves)=(host.clone(),state.clone());
+  let written=crate::eager::eager(async move{
+   // Each save uses the last successful snapshot of this reading session.
+   // The store applies that difference to the latest data from the room.
+   let _=crate::eager::settled(previous).await;
+   wait(invoke(&owner,"persist",&Array::of3(&id,&data,&get(&saves,"observed")?))).await?;
+   set(&saves,"observed",&data)?;
+   Ok(JsValue::UNDEFINED)
+  });
+  set(&state,"pending",written.as_ref())?;
+  wait(Ok(written.into())).await
+ }.await;
  if result.is_err(){error(&host,"No se pudieron guardar los marcadores.")?;}Ok(())
 }
 #[wasm_bindgen]

@@ -13,9 +13,9 @@ export class LibraryBackup {
   #host
   #polling = null
 
-  constructor(library, cloud, { storage = localStorage, onSettings = () => {}, onChange = () => {}, onStatus = () => {}, onSnapshot = () => {}, onLiveApplied = () => {} } = {}) {
+  constructor(library, cloud, { storage = localStorage, onSettings = () => {}, onChange = () => {}, onStatus = () => {}, onSnapshot = () => {}, onLiveApplied = () => {}, onReadingPlaces = () => {} } = {}) {
     this.#host = {
-      library, cloud, storage, onSettings, onChange, onStatus, onSnapshot, onLiveApplied, settings: SYNC_SETTINGS,
+      library, cloud, storage, onSettings, onChange, onStatus, onSnapshot, onLiveApplied, onReadingPlaces, settings: SYNC_SETTINGS,
       withLock: (name, run) => globalThis.navigator?.locks?.request ? navigator.locks.request(name, run) : run(),
       randomUUID: () => crypto.randomUUID(),
       readDriveLibrarySnapshots: (...args) => readDriveLibrarySnapshots(...args),

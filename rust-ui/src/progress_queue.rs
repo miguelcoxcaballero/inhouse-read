@@ -37,7 +37,7 @@ fn stamped(fields:&JsValue)->Result<JsValue,JsValue>{
  }
  Ok(record.into())
 }
-enum Update{Position(JsValue,JsValue),Settings(JsValue)}
+enum Update{Position(JsValue,JsValue),Settings(JsValue,JsValue)}
 struct Task{update:RefCell<Update>,promise:Promise,resolve:Function,reject:Function}
 struct Entry{id:JsValue,pending:RefCell<VecDeque<Rc<Task>>>,latest:RefCell<JsValue>}
 struct Slots{entries:Vec<Option<Rc<Entry>>>,free:Vec<usize>}
@@ -76,10 +76,14 @@ impl Core{
   loop{
    let task=entry.pending.borrow_mut().pop_front();let Some(task)=task else{break};
    // Release borrows before external code: storage/onSaved may enqueue more work.
-   let args=match &*task.update.borrow(){Update::Position(f,l)=>(true,f.clone(),l.clone()),Update::Settings(f)=>(false,f.clone(),JsValue::UNDEFINED)};
+   let args=match &*task.update.borrow(){Update::Position(f,l)=>(true,f.clone(),l.clone()),Update::Settings(f,previous)=>(false,f.clone(),previous.clone())};
    let write=match &self.store{
     Store::Functions(position,settings)=>if args.0{position.call3(&JsValue::UNDEFINED,&entry.id,&args.1,&args.2)}else{settings.call2(&JsValue::UNDEFINED,&entry.id,&args.1)},
-    Store::Library(library)=>if args.0{host::method(library,"updateProgress",&[&entry.id,&args.1,&args.2])}else{stamped(&args.1).and_then(|record|host::method(library,"patch",&[&entry.id,&record]))},
+    Store::Library(library)=>if args.0{host::method(library,"updateProgress",&[&entry.id,&args.1,&args.2])}else{stamped(&args.1).and_then(|record|{
+     if args.2.is_undefined(){return host::method(library,"patch",&[&entry.id,&record]);}
+     let options=crate::cloud_host::object(&[("readingPlacesBefore",args.2.clone())]);
+     host::method(library,"patch",&[&entry.id,&record,&options])
+    })},
    };
    let result=match settle(write).await{
     Ok(record)=>match settle(self.saved.call3(&JsValue::UNDEFINED,&record,&entry.id,&if args.0{Array::of3(&"progressFraction".into(),&"locator".into(),&"progressUpdatedAt".into()).into()}else{Object::keys(args.1.unchecked_ref()).into()})).await{Ok(_)=>Ok(record),Err(error)=>Err(error)},Err(error)=>Err(error)
@@ -104,9 +108,9 @@ impl RustReadingProgressQueue{
  }
  #[wasm_bindgen(js_name=updateProgress)]
  pub fn update_progress(&self,id:JsValue,fraction:JsValue,locator:JsValue)->Promise{self.core.enqueue(id,Update::Position(fraction,locator))}
- pub fn patch(&self,id:JsValue,fields:JsValue)->Result<Promise,JsValue>{
+ pub fn patch(&self,id:JsValue,fields:JsValue,previous:JsValue)->Result<Promise,JsValue>{
   let fields=if matches!(self.core.store,Store::Library(_)){let copy=Object::new();spread(&copy,&fields)?;copy.into()}else{fields};
-  Ok(self.core.enqueue(id,Update::Settings(fields)))
+  Ok(self.core.enqueue(id,Update::Settings(fields,previous)))
  }
  pub fn get(&self,id:JsValue)->JsValue{self.core.find(&id).map(|(_,entry)|entry.latest.borrow().clone()).unwrap_or(JsValue::UNDEFINED)}
 }

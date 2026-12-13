@@ -65,3 +65,24 @@ it('releases the voice engine only on explicit voice close, after stopping playb
  const {host,events}=setup(true,1);host.book={id:'book'};host.reset();expect(events.some(row=>row[0]==='release')).toBe(false)
  events.length=0;host.closeVoice();expect(events).toEqual([['cancelWarm'],['stop'],['release']])
 })
+
+it('refreshes places in the open book without reviving an obsolete peer response',async()=>{
+ const {host,events,complete}=setup(true,1)
+ const original={id:'old',text:'Previous quote',fraction:.2}
+ const opening=host.open({id:'mine',title:'Book',bookmarks:[],quotes:[original]});complete();await opening
+ host.reader.removeQuoteAnnotation=quote=>events.push(['removed',quote.id])
+ const result=async load=>ui.experience_method(host,'refreshPlaces',['mine',load],{},ui)
+ let release, started
+ const delayed=new Promise(resolve=>{release=resolve})
+ const loading=new Promise(resolve=>{started=resolve})
+ const stale=result(()=>{started();return delayed})
+ await loading
+ const live={bookmarks:[{fraction:.7,locator:{kind:'pdf-page',value:4}}],quotes:[{id:'fresh',text:'Live quote',fraction:.5}]}
+ events.length=0
+ await result(()=>live)
+ release({bookmarks:[],quotes:[original]});await stale
+ expect(host.bookmarks).toEqual(cleanPlaces(live.bookmarks))
+ expect(host.quotes).toEqual(cleanQuotes(live.quotes))
+ expect(events.map(event=>event[0])).toEqual(['removed','quote','renderPlaces'])
+ expect(host.placeWrites.observed.quotes).toEqual(host.quotes)
+})

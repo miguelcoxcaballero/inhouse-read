@@ -70,6 +70,7 @@ pub fn experience_method(host: JsValue, name: &str, args: Array, kit: JsValue, u
         // The title written on the spine or the author changed (in the shelf's editor, maybe while
         // this book was already prepared): show them here too.
         "refreshNames" => part(&host, "lifecycle", "refreshNames", &[&a(0), &a(1)]),
+        "refreshPlaces" => Ok(crate::reader_lifecycle::reader_refresh_places(host, a(0), a(1).unchecked_into()).into()),
         "closeVoice" => done(crate::reader_lifecycle::reader_close_voice(host, k("runtime.neuralEngine")?.unchecked_into())),
         "reset" => part(&host, "lifecycle", "reset", &[]),
         "show" => part(&host, "lifecycle", "show", &[&a(0)]),

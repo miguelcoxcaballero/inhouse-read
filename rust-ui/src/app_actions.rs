@@ -6,10 +6,16 @@ use crate::host::{read,method,truthy,set,later};
 use crate::cloud_host;
 type R<T> = Result<T,JsValue>;
 #[wasm_bindgen]
-pub fn app_persist_book_state(host:JsValue,id:JsValue,fields:JsValue)->Promise{cloud_host::start(async move{
- cloud_host::settle(method(&read(&host,"progressWrites")?,"patch",&[&id,&fields])).await?;
+pub fn app_persist_book_state(host:JsValue,id:JsValue,fields:JsValue)->Promise{
+ app_persist_reading_places(host,id,fields,JsValue::UNDEFINED)
+}
+#[wasm_bindgen]
+pub fn app_persist_reading_places(host:JsValue,id:JsValue,fields:JsValue,observed:JsValue)->Promise{cloud_host::start(async move{
+ let queue=read(&host,"progressWrites")?;
+ let pending=if observed.is_undefined(){method(&queue,"patch",&[&id,&fields])}else{method(&queue,"patch",&[&id,&fields,&observed])};
+ let record=cloud_host::settle(pending).await?;
  if read(&host,"onLocalBookChange")?.is_function(){method(&host,"onLocalBookChange",&[&id,&Object::keys(fields.unchecked_ref()).into()])?;}
- method(&host,"scheduleLibraryBackup",&[])?;Ok(JsValue::UNDEFINED)
+ method(&host,"scheduleLibraryBackup",&[])?;Ok(if observed.is_undefined(){JsValue::UNDEFINED}else{record})
 })}
 #[wasm_bindgen]
 pub fn app_finish_removed_preparation(host:JsValue,book:JsValue,generation:JsValue)->R<JsValue>{

@@ -148,6 +148,11 @@ const libraryBackup = new LibraryBackup(library, cloudSync, {
   onChange:refreshShelf,
   onSnapshot:(account,device,snapshot) => { liveRoom.publish(account,snapshot).catch(()=>{}) },
   onLiveApplied:scheduleLibraryBackup,
+  onReadingPlaces:bookId => {
+    if (app.currentBookId === bookId && !els.readerScreen.hidden) {
+      readingExperience.refreshPlaces(bookId,id => library.get(id))?.catch(error => console.warn('No se pudieron actualizar los marcadores:', error))
+    }
+  },
   onSettings:applyCloudSettings
 })
 // The shell (theme, screens, reader controls, Drive picker, deferred refreshes) is
@@ -189,7 +194,8 @@ const wordCountQueue = createBookLengthQueue(library, {
   onChange: record => withShell(shell => shell.app_length_change(shellHost, record)),
   onError: error => console.warn('No se pudo contar el texto del libro:', error)
 })
-function persistBookState(bookId, fields) {
+function persistBookState(bookId, fields, observed) {
+  if (observed) return bookDataModule().app_persist_reading_places(shelfRefreshHost, bookId, fields, observed)
   return bookDataModule().app_persist_book_state(shelfRefreshHost, bookId, fields)
 }
 

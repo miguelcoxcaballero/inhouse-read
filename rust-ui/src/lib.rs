@@ -25,6 +25,9 @@ mod shelf_layout_host;
 mod library_store;
 
 #[cfg(any(feature = "ui", feature = "shelf"))]
+mod reading_place_delta;
+
+#[cfg(any(feature = "ui", feature = "shelf"))]
 mod book_title;
 
 #[cfg(feature = "shelf")]

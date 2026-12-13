@@ -330,6 +330,9 @@ impl Core{
      }));
      let saved=settle(call(&self.library,"patch",&[&get(&book,"id"),&patch,&object(&[("ifCurrent",guard.as_ref().clone())])])).await?;drop(guard);
      self.guard(generation)?;if !saved.is_truthy(){continue;}
+     if (has_own(&patch,"bookmarks")||has_own(&patch,"quotes"))&&get(&self.host,"onReadingPlaces").is_function(){
+      call(&self.host,"onReadingPlaces",&[&get(&saved,"id")])?;
+     }
      book=saved;
     }
    }

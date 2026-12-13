@@ -19,7 +19,7 @@
 //! Books taken off the shelf are remembered in `removed-books` (keyPath `id`).
 use wasm_bindgen::prelude::*;
 use js_sys::{Array,Object,Promise};
-use crate::host::{read,method,truthy,absent,call,global};
+use crate::host::{read,method,truthy,absent,call,global,set};
 use crate::cloud_host::{self,object,copy_data_entries,data_entry};
 type R<T> = Result<T,JsValue>;
 const BOOKS:&str="books";const REMOVED:&str="removed-books";
@@ -137,6 +137,17 @@ pub fn library_patch(database:JsValue,env:JsValue,id:JsValue,patch:JsValue,optio
  let guard=read(&options,"ifCurrent")?;let store=store_at(&db(&database).await?,BOOKS,"readwrite")?;let completion=complete(&env,&read(&store,"transaction")?)?;
  let existing=request(&env,method(&store,"get",&[&id])).await?;if !truthy(&existing){return Ok(JsValue::NULL);}
  if truthy(&guard)&&!truthy(&call(&guard,"ifCurrent",&[&existing])?){wait(Ok(completion)).await?;return Ok(JsValue::NULL);}
+ let before=read(&options,"readingPlacesBefore")?;
+ let patch=if truthy(&before){
+  let patch=fields(&[&patch])?;
+  for field in ["bookmarks","quotes"]{
+   let after=read(&patch,field)?;
+   if Array::is_array(&after){
+    set(&patch,field,&crate::reading_place_delta::apply_local(field,&read(&before,field)?,&after,&read(&existing,field)?)?)?;
+   }
+  }
+  patch
+ }else{patch};
  let record=fields(&[&existing,&patch,&object(&[("id",id)])])?;request(&env,method(&store,"put",&[&record])).await?;wait(Ok(completion)).await?;Ok(record)
 })}
 #[wasm_bindgen]

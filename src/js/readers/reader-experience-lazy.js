@@ -93,6 +93,7 @@ export function createLazyReaderExperience(reader, options) {
     step(direction) { return dispatch('step',[direction]) },
     jump(place, target) { return dispatch('jump',[place,target]) },
     refreshNames(bookId, fields) { dispatch('refreshNames',[bookId,fields],true) },
+    refreshPlaces(bookId, loadLatest) { return dispatch('refreshPlaces',[bookId,loadLatest],true) },
     async open(record) { return (await load()).open(record) }
   }
 }

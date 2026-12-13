@@ -33,6 +33,6 @@ export class ReaderExperience {
 // the lifecycle, preference and voice flows, actions, view and navigation queue that own the rest.
 rustMethods(ReaderExperience,'experience_method',`jump step resetAppearance ~rotateReading open relocate readingMetrics updateReadingMetrics label
  showTab showPlaceTab updateMiniPlayer updateBookmarkButton queueNavigation returnToReading ~shareBook formatSize renderPlaces renderToc
- updateReturnButton refreshNames closeVoice reset show setSleepChoice setPreference applyPreferences bookLanguage
+ updateReturnButton refreshNames refreshPlaces closeVoice reset show setSleepChoice setPreference applyPreferences bookLanguage
  chooseLanguage voiceBase populateVoices error savePlaces cancelNavigation addBookmark addQuote search endSearch`,
  kit)

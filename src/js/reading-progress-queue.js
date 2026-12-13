@@ -7,7 +7,7 @@ export function createReadingProgressQueue(library,{onSaved=()=>{}}={}){
  const use=()=>queue||=new(bookDataModule().RustReadingProgressQueue)(library,onSaved)
  return{
   updateProgress:(id,fraction,locator)=>use().updateProgress(id,fraction,locator),
-  patch:(id,fields)=>use().patch(id,fields),
+  patch:(id,fields,observed)=>use().patch(id,fields,observed),
   get:id=>use().get(id)
  }
 }

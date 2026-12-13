@@ -1,6 +1,7 @@
 //! Per-place clocks carried alongside the legacy array. Only an observed
 //! removal generates a tombstone. No quote text or label survives deletion.
 use super::{get, json, newer, object, set, Array, BTreeMap, JsValue};
+use crate::reading_place_delta::key;
 
 const CLOCKS: &str = "placeClocks";
 type Items = BTreeMap<String, Item>;
@@ -13,19 +14,6 @@ struct Item {
 
 pub(super) fn handles(field: &str) -> bool {
     matches!(field, "bookmarks" | "quotes")
-}
-
-fn key(field: &str, item: &JsValue) -> Option<String> {
-    if field == "quotes" {
-        let id = get(item, "id").as_string()?;
-        return (!id.is_empty()).then(|| format!("q:{id}"));
-    }
-    let locator = get(item, "locator");
-    if locator.is_object() && !locator.is_null() {
-        return Some(format!("b:{}", json(&locator).ok()?));
-    }
-    let fraction = get(item, "fraction").as_f64()?;
-    fraction.is_finite().then(|| format!("f:{fraction}"))
 }
 
 // Do not collapse ambiguous duplicate identities or rewrite invalid legacy data.

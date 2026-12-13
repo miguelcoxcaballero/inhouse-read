@@ -19,6 +19,9 @@ fn describe(host:&JsValue,record:&JsValue,mini:bool)->Result<(),JsValue>{
  let values=crate::reader_labels::reader_description(record)?;
  values.push(&mini.into());invoke(&get(host,"view")?,"setDocumentInfo",&values)?;Ok(())
 }
+fn observed_places(bookmarks:&JsValue,quotes:&JsValue)->JsValue{
+ crate::cloud_host::object(&[("bookmarks",Array::from(bookmarks).into()),("quotes",Array::from(quotes).into())])
+}
 #[wasm_bindgen]
 pub fn reader_refresh_names(host:JsValue,id:JsValue,fields:JsValue)->Result<(),JsValue>{
  let book=get(&host,"book")?;
@@ -32,6 +35,8 @@ pub fn reader_open(host:JsValue,record:JsValue,clean_places:Function,clean_quote
  set(&host,"history",&clean_places.call1(&JsValue::UNDEFINED,&get(&record,"readingHistory")?)?)?;
  set(&host,"bookmarks",&clean_places.call2(&JsValue::UNDEFINED,&get(&record,"bookmarks")?,&100.into())?)?;
  set(&host,"quotes",&clean_quotes.call1(&JsValue::UNDEFINED,&get(&record,"quotes")?)?)?;
+ let observed=observed_places(&get(&host,"bookmarks")?,&get(&host,"quotes")?);
+ set(&host,"placeWrites",&crate::cloud_host::object(&[("observed",observed)]))?;
  describe(&host,&record,false)?;
  let format=get(&get(&host,"reader")?,"format")?;
  let pdf=!absent(&format)&&get(&format,"engine")?==JsValue::from_str("pdf");
@@ -47,6 +52,43 @@ pub fn reader_open(host:JsValue,record:JsValue,clean_places:Function,clean_quote
   Ok(JsValue::UNDEFINED)
  }))
 }
+
+pub fn reader_refresh_places(host:JsValue,id:JsValue,load_latest:Function)->Promise{
+ crate::eager::eager(async move{
+  let book=get(&host,"book")?;
+  let state=get(&host,"placeWrites")?;
+  if !book.is_truthy()||get(&book,"id")?!=id||!state.is_truthy(){return Ok(JsValue::UNDEFINED);}
+  let request:JsValue=js_sys::Object::new().into();
+  set(&state,"refresh",&request)?;
+  let pending=get(&state,"pending")?;
+  crate::eager::settled(pending.clone()).await?;
+  let current=||->Result<bool,JsValue>{
+   Ok(get(&host,"book")?==book&&get(&host,"placeWrites")?==state&&get(&state,"refresh")?==request&&get(&state,"pending")?==pending)
+  };
+  if !current()?{return Ok(JsValue::UNDEFINED);}
+  let record=crate::eager::settled(load_latest.call1(&JsValue::UNDEFINED,&id)?).await?;
+  if !record.is_truthy()||!current()?{return Ok(JsValue::UNDEFINED);}
+  let bookmarks=crate::record_normalization::record_clean_places(get(&record,"bookmarks")?,100.into(),false)?;
+  let quotes=crate::record_normalization::record_clean_places(get(&record,"quotes")?,200.into(),true)?;
+  let (shown_marks,shown_quotes)=(get(&host,"bookmarks")?,get(&host,"quotes")?);
+  let json=crate::cloud_host::json;
+  if json(&bookmarks)?==json(&shown_marks)?&&json(&quotes)?==json(&shown_quotes)?{return Ok(JsValue::UNDEFINED);}
+  let reader=get(&host,"reader")?;
+  let shown=crate::reading_place_delta::items("quotes",&shown_quotes);
+  let fresh=crate::reading_place_delta::items("quotes",&quotes);
+  for (id,quote) in &shown{
+   if fresh.get(id).is_none_or(|next|json(quote).ok()!=json(next).ok()){one(&reader,"removeQuoteAnnotation",quote)?;}
+  }
+  for (id,quote) in &fresh{
+   if shown.get(id).is_none_or(|prior|json(quote).ok()!=json(prior).ok()){one(&reader,"addQuoteAnnotation",quote)?;}
+  }
+  set(&host,"bookmarks",&bookmarks)?;
+  set(&host,"quotes",&quotes)?;
+  set(&state,"observed",&observed_places(&bookmarks,&quotes))?;
+  call(&host,"renderPlaces")?;
+  Ok(JsValue::UNDEFINED)
+ })
+}
 #[wasm_bindgen]
 pub fn reader_close_voice(host:JsValue,engine:Function)->Result<(),JsValue>{
  optional(&get(&host,"neuralPicker")?,"cancelWarm")?;call(&get(&host,"voice")?,"stop")?;
@@ -57,6 +99,7 @@ pub fn reader_reset(host:JsValue)->Result<(),JsValue>{
  optional(&get(&host,"neuralPicker")?,"cancelWarm")?;call(&host,"cancelNavigation")?;
  call(&get(&host,"voice")?,"stop")?;set(&host,"keepSearchHits",&JsValue::FALSE)?;call(&host,"endSearch")?;
  call(&get(&host,"panel")?,"close")?;set(&host,"book",&JsValue::NULL)?;
+ set(&host,"placeWrites",&JsValue::NULL)?;
  set(&get(&host,"returnButton")?,"hidden",&JsValue::TRUE)?;call(&host,"syncReturnLayout")?;
  let screen:Element=get(&host,"screen")?.dyn_into()?;screen.class_list().remove_1("reader-kids-mode")?;
  let panel:Element=get(&host,"panel")?.dyn_into()?;let kids=panel.query_selector("[data-kids]")?.ok_or_else(||JsValue::from_str("Missing kids control"))?;
