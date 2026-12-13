@@ -75,3 +75,41 @@ it('uses the compiled session adapters without changing reader or callback ident
  expect(window.InhouseReadAudioDiagnostics('old')).toBeNull()
  host.state='stopped'
 })
+
+it('turns the page once when completion is repeated during a pending turn',async()=>{
+ const gate=Promise.withResolvers()
+ const next=vi.fn(()=>gate.promise)
+ const host={}
+ ui.voice_initialize(host,{next,location:{index:0}},onState)
+ const send=(type,id='first')=>ui.voice_event(host,'inhouse-tts',{type,id,offset:8},()=>null)
+ const turns=[]
+ Object.assign(host,{
+  state:'playing',utteranceId:'first',chunks:['end'],index:0,
+  engineEnded:vi.fn(()=>{ if(host.diagnosticDones===1) send('done') }),
+  present:vi.fn(),engineFailed:vi.fn(),engineStarted:vi.fn(),
+  advance:()=>turns.push(ui.voice_advance(host,()=>()=>true,()=>Promise.resolve())),
+  prepare:async()=>({chunks:['next','last']}),
+  adopt:plan=>{host.chunks=plan.chunks;host.index=0},
+  speakCurrent:vi.fn(()=>{host.utteranceId='next-'+host.index})
+ })
+ send('done')
+ for(const type of ['done','boundary','error','start'])send(type)
+ host.reader.location={index:1}
+ gate.resolve()
+ await Promise.all(turns)
+ expect(next).toHaveBeenCalledOnce()
+ expect(host.diagnosticDones).toBe(1)
+ expect(host.engineEnded).toHaveBeenCalledExactlyOnceWith('first')
+ expect(host.engineStarted).not.toHaveBeenCalled()
+ expect(host.present).not.toHaveBeenCalled()
+ expect(host.engineFailed).not.toHaveBeenCalled()
+ expect(host.utteranceId).toBe('next-0')
+ send('done')
+ send('start','next-0')
+ send('done','next-0')
+ await Promise.all(turns)
+ expect(host.engineStarted).toHaveBeenCalledExactlyOnceWith('next-0')
+ expect(host.diagnosticDones).toBe(2)
+ expect(host.utteranceId).toBe('next-1')
+ expect(next).toHaveBeenCalledOnce()
+})

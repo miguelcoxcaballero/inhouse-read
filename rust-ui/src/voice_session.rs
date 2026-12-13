@@ -21,11 +21,21 @@ pub fn voice_initialize(host:JsValue,reader:JsValue,on_state:JsValue)->Result<()
 pub fn voice_event(host:JsValue,kind:String,detail:JsValue,pcm:Function)->Result<(),JsValue>{
  match kind.as_str(){
   "inhouse-tts"=>{
-   if optional(&detail,"id")?!=get(&host,"utteranceId")?||get(&host,"state")?!=JsValue::from_str("playing"){return Ok(());}
+   let id=optional(&detail,"id")?;
+   if absent(&id)||id!=get(&host,"utteranceId")?||get(&host,"state")?!=JsValue::from_str("playing"){return Ok(());}
+   // At page boundaries advance() waits for the next source. The old ID is
+   // still current until speakCurrent allocates a unique ID for that source.
+   if id==get(&host,"completedUtteranceId")?{return Ok(());}
    let kind=get(&detail,"type")?;
    if kind==JsValue::from_str("start"){set(&host,"diagnosticStarts",&(number(&get(&host,"diagnosticStarts")?)?+1.0).into())?;one(&host,"engineStarted",&get(&detail,"id")?)?;}
    if kind==JsValue::from_str("boundary"){two(&host,"present",&get(&detail,"id")?,&get(&detail,"offset")?)?;}
-   if kind==JsValue::from_str("done"){set(&host,"diagnosticDones",&(number(&get(&host,"diagnosticDones")?)?+1.0).into())?;one(&host,"engineEnded",&get(&detail,"id")?)?;call(&host,"advance")?;}
+   if kind==JsValue::from_str("done"){
+    // Claim completion before calling out, including synchronous re-entry.
+    set(&host,"completedUtteranceId",&id)?;
+    set(&host,"diagnosticDones",&(number(&get(&host,"diagnosticDones")?)?+1.0).into())?;
+    one(&host,"engineEnded",&id)?;
+    call(&host,"advance")?;
+   }
    if kind==JsValue::from_str("interrupted"){call(&host,"pause")?;}
    if kind==JsValue::from_str("error"){one(&host,"engineFailed",&detail)?;}
   },

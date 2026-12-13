@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.8 — Continuidad de la lectura en voz alta
+
+Si llega dos veces el aviso de fin del mismo fragmento mientras el lector prepara otra página, la voz solo solicita un avance. Los eventos tardíos del fragmento terminado ya no cambian el resaltado ni interrumpen la lectura.
+
 ## 1.9.7 — Importación de Android en primer plano
 
 El lector suspende la consulta periódica de libros compartidos cuando la app está oculta. Al volver, comprueba los archivos pendientes de inmediato. Al descartar la página libera el importador, salvo cuando el navegador conserva la sesión para volver atrás.
