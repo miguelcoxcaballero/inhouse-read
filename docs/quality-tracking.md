@@ -534,3 +534,10 @@ El [perfil de arranque de 1.9.32](https://github.com/miguelcoxcaballero/inhouse-
 En Chromium pasaron la recuperación tras perder la respuesta de subida, el movimiento de libros distintos desde dos sesiones, el arranque con Drive y los dos perfiles de CPU. La prueba de pestañas falló al pedir dos clientes en la cola del libro. La copia de seguridad de la cuenta ya estaba serializada mediante Web Locks. El test corregido observa al propietario de la cuenta esperando por el libro y a otro cliente esperando por la cuenta. En una ejecución de 23,7 s se liberaron las dos colas, apareció un lomo en cada pestaña y Drive recibió un solo PDF idéntico al original byte por byte. El caso unitario de las dos llamadas directas sigue exigiendo que ambas soliciten el bloqueo del libro.
 
 Las consultas más lentas de los dos perfiles locales fueron de ACTIVE_UNIFORMS. Con CPU ×1 la consulta más larga duró 393 ms. Con CPU ×4 duró 122 ms. El coste varía con la carga del equipo. Las pruebas sobre software siguen dejando sin verificar el rendimiento del móvil físico.
+
+
+## 1.9.35 · Pausa de avisos de voz con el reloj de audio detenido
+
+Antes de que Web Audio haya llegado a reproducir, la suspensión no se trata como una interrupción de la narración. Con el reloj a cero, los temporizadores volvían a pedir el tiempo restante indefinidamente. En una simulación aislada de 60 s del adaptador con avisos a 30, 530 y 1.030 ms se observaron 2.171 ejecuciones antes y tres después. Los avisos vencidos comparten un listener de statechange. La reanudación vuelve a consultar el reloj y la latencia en WASM. Se comprueba que recortar o detener no recupera voz descartada, incluso al reutilizar un identificador. El test de suspensión ahora emite el evento de reanudación antes de mover el reloj simulado. No se ha medido energía en Android.
+
+La verificación de [1.9.32](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49173894414/job/151274349219) comprobó ambos formatos. El despliegue de 1.9.33 se detuvo al observar un cliente en la cola del libro en lugar de dos. La prueba corregida en 1.9.34 incluye la cola de la cuenta.

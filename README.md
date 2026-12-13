@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.35 — Pausa de avisos de voz con el reloj de audio detenido
+
+Si el navegador mantiene el audio suspendido, las marcas de página y los avisos de inicio y final esperan a que el reloj vuelva a avanzar. Detener o recortar la cola elimina los avisos descartados.
+
 ## 1.9.34 — Recuperación de subidas y estanterías de varios módulos
 
 Si Drive guarda un libro y se pierde la respuesta, al reintentar la subida Inhouse Read busca el archivo por el identificador que reservó antes de enviarlo. La reserva se conserva al cerrar la aplicación y se comprueba por cuenta y versión del archivo.

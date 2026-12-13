@@ -19,9 +19,54 @@ export class GaplessPlayer {
   drained() { return ui().gapless_drained(this) }
   playing() { return ui().player_playing(this) }
   schedule(unit, pcm, sampleRate, options) { return ui().gapless_schedule(this, unit, pcm, sampleRate, options) }
-  stopAll() { ui().gapless_stop_all(this) }
-  truncateAfter(unit) { ui().player_truncate_after(this, unit) }
-  _wake(u, time, task, slot, ms) { return slot.handle = this.setTimer(() => ui().gapless_arm(this, u, time, task, slot), ms) }
+  stopAll() {
+    this.#detach()
+    ui().gapless_stop_all(this)
+  }
+  truncateAfter(unit) {
+    ui().player_truncate_after(this, unit)
+    if (!this.#paused) return
+    this.#paused.tasks = this.#paused.tasks.filter(({task,u}) => this.units.get(task.unit) === u)
+    if (!this.#paused.tasks.length) this.#detach()
+  }
+  // Before the first user gesture, the browser may keep the clock suspended.
+  // Expired timers then wait on one state event instead of polling each mark.
+  #paused = null
+  #detach() {
+    const paused = this.#paused
+    this.#paused = null
+    if (paused) paused.ctx.removeEventListener('statechange', paused.resume)
+  }
+  #park(ctx, item) {
+    if (this.#paused?.ctx !== ctx) {
+      this.#detach()
+      const resume = () => {
+        if (ctx.state === 'suspended' || this.#paused?.ctx !== ctx) return
+        const {tasks} = this.#paused
+        this.#detach()
+        if (ctx.state !== 'running' || this.getContext() !== ctx) return
+        for (const {u,time,task,slot} of tasks) {
+          if (this.units.get(task.unit) === u) ui().gapless_arm(this,u,time,task,slot)
+        }
+      }
+      this.#paused = {ctx, resume, tasks:[]}
+      ctx.addEventListener('statechange', resume)
+    }
+    item.u.timers.delete(item.slot.handle)
+    item.slot.handle = undefined
+    this.#paused.tasks.push(item)
+  }
+  _wake(u, time, task, slot, ms) {
+    return slot.handle = this.setTimer(() => {
+      if (this.units.get(task.unit) !== u) return
+      const ctx = this.getContext()
+      if (ctx?.state === 'suspended' && ctx.addEventListener && ctx.removeEventListener) {
+        this.#park(ctx, {u,time,task,slot})
+        return
+      }
+      ui().gapless_arm(this, u, time, task, slot)
+    }, ms)
+  }
   _released(source) { return () => { try { source.disconnect() } catch { /* already */ } } }
 }
 

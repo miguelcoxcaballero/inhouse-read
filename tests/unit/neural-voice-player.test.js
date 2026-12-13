@@ -136,8 +136,45 @@ describe('GaplessPlayer', () => {
     ctx.state = 'suspended'
     for (let i = 0; i < 100; i++) vi.advanceTimersByTime(10) // timers run but the audio clock does not move
     expect(starts).toEqual([])
+    ctx.setState('running')
     advance(ctx, 0.2)
     expect(starts.length).toBe(1)
+  })
+
+  it('parks expired speech events on one listener until the context is running', () => {
+    const add = vi.spyOn(ctx, 'addEventListener'), remove = vi.spyOn(ctx, 'removeEventListener')
+    ctx.setState('suspended')
+    const marks = []
+    player.onMark = (id, offset) => marks.push([id,offset])
+    player.schedule(1, pcm(1), 22050, {last:true, marks:[{sample:11025,offset:8}]})
+    player.schedule(2, pcm(1), 22050, {last:true})
+    vi.advanceTimersByTime(60000)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(add).toHaveBeenCalledTimes(1)
+    expect([starts,marks,ends]).toEqual([[],[],[]])
+    player.truncateAfter(1)
+    ctx.setState('running')
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(starts).toEqual([])
+    advance(ctx,3)
+    expect(starts.map(([id])=>id)).toEqual([1])
+    expect(marks).toEqual([[1,8]])
+    expect(ends.map(([id])=>id)).toEqual([1])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('detaches suspended notifications before a stopped ID is reused', () => {
+    const remove = vi.spyOn(ctx, 'removeEventListener')
+    ctx.setState('suspended')
+    player.schedule(1, pcm(1), 22050, {last:true})
+    vi.advanceTimersByTime(2000)
+    player.stopAll()
+    expect(remove).toHaveBeenCalledTimes(1)
+    ctx.setState('running')
+    player.schedule(1, pcm(1), 22050, {last:true})
+    advance(ctx,2)
+    expect(starts).toHaveLength(1)
+    expect(ends).toHaveLength(1)
   })
 
   it('throws a clear error without an AudioContext', () => {
