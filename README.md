@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.2 — Comprobación de versiones en primer plano
+
+La comprobación periódica se suspende al ocultar la aplicación o quedarse sin red. Al volver, espera a que la estantería esté libre para comprobar si hay una versión nueva.
+
 ## 1.9.1 — Transferencia de voz más rápida en WebViews antiguas
 
 El motor de voz copia los datos de inferencia en un solo búfer cuando falta el decodificador directo. Si el motor no arranca, se libera el receptor de eventos. [Mediciones y límites](docs/quality-tracking.md).

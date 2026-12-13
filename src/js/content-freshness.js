@@ -153,8 +153,25 @@ export function initContentFreshnessChecks({ isIdle = () => true, location = win
   const check = () => {
     if (navigator.onLine !== false && canReload()) return checkContentFreshness({ location, canReload })
   }
-  document.addEventListener('visibilitychange', check)
+  // Suspend the timer itself while backgrounded or offline. Keep the
+  // launch policy separate so an uncontrolled first visit makes no request.
+  let timer = null
+  const updateTimer = () => {
+    if (document.visibilityState !== 'visible' || navigator.onLine === false) {
+      if (timer !== null) clearInterval(timer)
+      timer = null
+    } else if (timer === null) {
+      timer = setInterval(check, freshness.interval())
+    }
+  }
+  const resume = () => {
+    updateTimer()
+    return check()
+  }
+  document.addEventListener('visibilitychange', resume)
+  window.addEventListener('offline', updateTimer)
+  window.addEventListener('online', resume)
   window.addEventListener('focus', check)
-  setInterval(check, freshness.interval())
+  updateTimer()
   return { reloading: () => launch.reloading(false) }
 }

@@ -59,3 +59,9 @@ Microprueba V8 aislada con Date.now, sin fromBase64, atob identidad sobre una ca
 Prueba aislada del adaptador con puente simulado: 100 fallos consecutivos de begin y dispose dejan 100 listeners en la base y 0 en el candidato. 96 comprobaciones de bytes y rechazo de longitudes erróneas por versión (dos códecs, dos tipos, doce tamaños). Pruebas de integración añadidas a tests/unit/native-ort.test.js, pendientes de CI. No mide síntesis completa, latencia audible, energía ni Android real. Sin cambios en las puntuaciones. Los tres fallos previos de estantería siguen abiertos.
 
 Para resumir una traza ver el formato en scripts/interaction-report.mjs. Ejecutar node scripts/interaction-report.mjs --self-test y node scripts/interaction-report.mjs traza.json. Las pérdidas calculadas son estimaciones, contrastar con FrameTimeline.
+
+## 1.9.2 · suspensión del temporizador de versiones web
+
+Referencia 0bcc854. El callback evitaba la petición en segundo plano, aunque el intervalo seguía programado. Suspenderlo mientras la página esté oculta o sin red. Al volver a primer plano o recuperar la conexión, conservar la comprobación de lectura y actividad y permitir un único intervalo. Sin cambios en el actualizador Android.
+
+Prueba V8 sobre initContentFreshnessChecks con reloj, eventos y red simulados. Empezar visible sin service worker. En cada uno de 100 ciclos ocultar, desconectar, mostrar, reconectar con la aplicación ocupada, enfocar y volver a emitir visibilitychange en reposo. Contar intervalos activos al ocultar y al mostrar sin red. Base 100/100 y 100/100, candidato 0/100 y 0/100. Ambos sin consulta inicial, máximo un intervalo en primer plano y 100 consultas en reposo. El identificador de temporizador 0 es válido. Prueba Vitest añadida en content-freshness.test.js. No se midieron despertares físicos ni julios. Métricas de energía y demás áreas siguen NV.

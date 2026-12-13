@@ -88,6 +88,38 @@ describe('checking the deployed app at launch', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('parks the timer while hidden or offline and resumes only once', async () => {
+    const clear = vi.spyOn(globalThis, 'clearInterval').mockImplementation(() => {})
+    const listen = vi.spyOn(document, 'addEventListener')
+    await start(deployed('main-AAA.js'))
+    const visibility = listen.mock.calls.find(([type]) => type === 'visibilitychange')[1]
+    const network = type => listeners.find(([name]) => name === type)[1]()
+    fetch.mockClear()
+    try {
+      expect(setInterval).toHaveBeenCalledOnce()
+      Object.defineProperty(document, 'visibilityState', { value:'hidden', configurable:true })
+      await visibility()
+      expect(clear).toHaveBeenCalledWith(0)
+      navigator.onLine = false
+      network('offline')
+      Object.defineProperty(document, 'visibilityState', { value:'visible', configurable:true })
+      await visibility()
+      expect(clear).toHaveBeenCalledOnce()
+      expect(setInterval).toHaveBeenCalledOnce()
+      expect(fetch).not.toHaveBeenCalled()
+      navigator.onLine = true
+      await network('online')
+      expect(fetch).toHaveBeenCalledOnce()
+      await visibility()
+      expect(setInterval).toHaveBeenCalledTimes(2)
+      navigator.onLine = false
+      network('offline')
+      expect(clear).toHaveBeenCalledTimes(2)
+    } finally {
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  })
+
   it('checks again when idle and never reloads if the shelf became busy during the request', async () => {
     let idle = false, answer
     await start(deployed('main-AAA.js'), { isIdle:() => idle })
