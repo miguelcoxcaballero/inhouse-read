@@ -34,6 +34,39 @@ async function waitForVersion(request) {
   throw new Error('Pages did not serve ' + version + ' within the propagation window')
 }
 
+// Observe only the body and its direct children. These are milestones on the
+// DOM clock, not presentation timestamps or physical input latency.
+function installCloseProbe() {
+  const events = {}
+  const body = document.body
+  const mark = name => { events[name] ??= performance.now() }
+  const button = document.querySelector('#reader-back')
+  button.addEventListener('pointerdown', () => mark('down'), {once:true,capture:true})
+  button.addEventListener('click', () => mark('click'), {once:true,capture:true})
+  const observer = new MutationObserver(records => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.classList?.contains('ihr-reader-return-page')) mark('still')
+        if (node.classList?.contains('ihr-flyout--return')) mark('flight')
+      }
+    }
+    const classes = body.classList
+    if (classes.contains('is-closing-reader')) mark('closing')
+    if (!classes.contains('is-reading')) mark('home')
+    if (classes.contains('is-reader-page-leaving')) mark('handoff')
+    if (events.closing !== undefined && !classes.contains('is-closing-reader')) {
+      mark('finished')
+      observer.disconnect()
+    }
+  })
+  observer.observe(body, {attributes:true,attributeFilter:['class'],childList:true})
+  window.readCloseMilestones = () => {
+    observer.disconnect()
+    if (events.down === undefined) throw Error('Missing pointerdown on back button')
+    return Object.fromEntries(Object.entries(events).map(([key,time])=>[key,Math.round((time-events.down)*10)/10]))
+  }
+}
+
 async function check(browser, format, width, height, colorScheme) {
   const context = await browser.newContext({
     viewport: {width, height}, isMobile: width < 600, hasTouch: width < 600,
@@ -57,12 +90,15 @@ async function check(browser, format, width, height, colorScheme) {
     await expect(page.locator('#reader-top-title')).not.toContainText('Abriendo libro')
     const openMs = Date.now() - start
     await capture('open')
+    await page.evaluate(installCloseProbe)
     const close = Date.now()
     await page.locator('#reader-back').click()
     await expect(page.locator('body')).not.toHaveClass(/is-reading|is-closing-reader/,{timeout:30000})
     await expect(shelf).toBeVisible({timeout:30000})
     await expect(page.locator('.ihr-spine')).toHaveCount(1,{timeout:30000})
-    console.log(JSON.stringify({format, width, height, colorScheme, openMs, closeMs:Date.now()-close, errors}))
+    const closeMs = Date.now()-close
+    const domMs = await page.evaluate(() => window.readCloseMilestones())
+    console.log(JSON.stringify({format, width, height, colorScheme, openMs, closeMs, domMs, errors}))
     await capture('return')
     expect(errors).toEqual([])
   } catch (error) {

@@ -87,3 +87,11 @@ Ensayo aislado V8 de NativeSynthClient._run con sesión simulada y escalas fijas
 ## Verificación pública después de Pages
 
 El trabajo verify-public abre HTTPS desde Chromium en perfiles nuevos sin cuenta, compara la versión con package.json, abre un PDF móvil y un EPUB de escritorio y vuelve a la estantería. Ejecutar localmente con npm ci, npx playwright install chromium y node scripts/check-published-reader.mjs. Solo se espera la propagación de Pages antes de empezar. Los fallos de interacción no se reintentan. Se registran tiempos de pared del escenario con vídeo activo, no tiempos físicos de fotograma. Revisar las capturas y vídeos del artefacto published-reader-evidence antes de calificar diseño. No cambia la versión de la aplicación.
+
+### Resultados iniciales de producción · 1.9.4
+
+[Chromium público](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49120890276) desde cf0024d confirmó versión 1.9.4 y main-DodZCIs0.js en la URL publicada. PDF 390×844, apertura 812 ms y cierre 3383 ms. EPUB 1280×900, apertura 857 ms y cierre 5084 ms. Sin pageerror. Una observación por escenario, movimiento reducido, perfiles limpios y vídeo activo. La apertura incluye la importación y el cierre incluye las esperas del controlador de pruebas. No comparar estos tiempos con P95 de apertura caliente ni certificar 120 Hz.
+
+El observador de cierre registra en ms desde pointerdown el clic, la clase de cierre, la página retenida, la salida del lector, el montaje del libro de retorno, la entrega de la página y el final de la clase de cierre. Un campo ausente indica que no se observó esa transición. Son marcas DOM, no presentación en pantalla. El observador se desconecta al terminar.
+
+[1.9.3 grupo 6](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49119368576/job/151096907427) completó 81 pruebas sin reintentar, incluida la igualdad de texturas tras reanudar y el gesto con inercia. Una pasada no descarta intermitencia. [1.9.4 unitarias](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49120457854/job/151100343950) 9526 aprobadas, incluidas las 11 de native-synth-client, y 6 omitidas. Continúan pendientes la revisión de capturas, las pruebas físicas y la convergencia bajo fallos.
