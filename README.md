@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.3 — Menos texturas al restaurar la estantería
+
+La composición de la sala reutiliza una textura ya disponible cuando una capa está desactivada. El shader conserva la transparencia de esas capas.
+
 ## 1.9.2 — Comprobación de versiones en primer plano
 
 La comprobación periódica se suspende al ocultar la aplicación o quedarse sin red. Al volver, espera a que la estantería esté libre para comprobar si hay una versión nueva.

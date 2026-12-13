@@ -46,6 +46,20 @@ describe('GPU retained resolved framebuffer cache',()=>{
     cache.releaseSlot(first);expect(releaseA).toHaveBeenCalledOnce();expect(releaseB).not.toHaveBeenCalled();
     cache.dispose();expect(releaseB).toHaveBeenCalledOnce();
   });
+  it('keeps unused samplers disabled without binding another texture on replay',()=>{
+    const renderer=driver(),cache=createNativeFramebufferCache(renderer);
+    const frames=Array.from({length:3},()=>cache.capture({},{x:0,y:0,width:390,height:844,ratio:2}));
+    for(const count of [3,2,1,3]) {
+      const layers=frames.slice(0,count).map(frame=>({frame,x:0,y:0,scale:1}));
+      expect(cache.compose(frames[0],layers)).toBe(true);
+      const uniforms=renderer.render.mock.calls.at(-1)[0].children[0].material.uniforms;
+      for(let i=0;i<3;i++) {
+        expect(uniforms[`enabled${i}`].value).toBe(i<count?1:0);
+        expect(uniforms[`layer${i}`].value).toBe(frames[i<count?i:0].texture);
+      }
+    }
+    cache.dispose();
+  });
   it('uses one raw premultiplied composition pass and restores the existing renderer state',()=>{
     const renderer=driver(),cache=createNativeFramebufferCache(renderer),frame=cache.capture({},
       {x:0,y:0,width:390,height:844,ratio:2});

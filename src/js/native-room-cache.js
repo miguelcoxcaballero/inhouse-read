@@ -14,11 +14,9 @@ export function createNativeFramebufferCache(renderer,{onRestored}={}) {
   if (typeof renderer?.getContext !== 'function' || typeof renderer.copyFramebufferToTexture !== 'function') return null;
   const slots = new Map(), liveTextures = new Set(), size = new THREE.Vector2(), copyOrigin = new THREE.Vector2();
   const scissor = new THREE.Vector4(), clearColor = new THREE.Color();
-  const transparent = new THREE.DataTexture(new Uint8Array(4), 1, 1);
-  transparent.colorSpace = THREE.NoColorSpace; transparent.needsUpdate = true;
   const uniforms = { outputSize:{value:new THREE.Vector2()}, outputOrigin:{value:new THREE.Vector2()} };
   for (let i=0; i<MAX_LAYERS; i++) {
-    uniforms[`layer${i}`] = {value:transparent};
+    uniforms[`layer${i}`] = {value:null};
     uniforms[`rect${i}`] = {value:new THREE.Vector4()};
     uniforms[`clip${i}`] = {value:new THREE.Vector4()};
     uniforms[`enabled${i}`] = {value:0};
@@ -102,10 +100,13 @@ export function createNativeFramebufferCache(renderer,{onRestored}={}) {
     } else configure(outputFrame);
     uniforms.outputSize.value.set(outputFrame.width,outputFrame.height);
     uniforms.outputOrigin.value.set(outputFrame.x||0,outputFrame.y||0);
+    // The shader returns transparent black before sampling disabled layers.
+    // Reuse a bound frame instead of uploading a dummy 1x1 texture on first replay.
+    const fallback = layers[0]?.frame.texture ?? null;
     for (let i=0;i<MAX_LAYERS;i++) {
       const layer=layers[i], enabled=Boolean(layer);
       uniforms[`enabled${i}`].value=enabled?1:0;
-      uniforms[`layer${i}`].value=enabled?layer.frame.texture:transparent;
+      uniforms[`layer${i}`].value=enabled?layer.frame.texture:fallback;
       if (!enabled) continue;
       const at = i * 8;
       uniforms[`rect${i}`].value.set(plan[at],plan[at+1],plan[at+2],plan[at+3]);
@@ -173,7 +174,7 @@ export function createNativeFramebufferCache(renderer,{onRestored}={}) {
     renderer.domElement.removeEventListener?.('webglcontextlost',contextLost);
     renderer.domElement.removeEventListener?.('webglcontextrestored',contextRestored);
     for(const texture of slots.values())texture.dispose();slots.clear();liveTextures.clear();
-    transparent.dispose();geometry.dispose();material.dispose();scene.remove(mesh);
+    geometry.dispose();material.dispose();scene.remove(mesh);
   }
 
   // Link the raw copy before an inspection gesture starts. This does not draw
