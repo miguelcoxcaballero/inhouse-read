@@ -383,6 +383,51 @@ it('does not restamp a physical room merely because another viewport rounded its
  expect(after).toEqual(before);expect(after.value).toBe([...snapshots.values()].find(v=>v.deviceId===a.backup.device).settings[key].value)
 })
 
+it('preserves independent physical placements made on two devices before either received the other',async()=>{
+ const key='inhouse-read-shelf-physics-v1',a=device(),b=device()
+ const first=await add(a,'one.epub'),second=await add(a,'two.epub')
+ const pose=(book,x)=>[`book:${book.id}`,0,[.1,.02,0,1],[.02,.2,.15],[0,.58,0,.3],x,.06,-.4,null]
+ const write=(d,first,second,x,y)=>d.storage.setItem(key,JSON.stringify([2,[20261018,0],[pose(first,x),pose(second,y)]]))
+ const positions=d=>JSON.parse(d.storage.getItem(key))[2].map(row=>row[5]).sort((a,b)=>a-b)
+ write(a,first,second,.1,.2)
+ await a.sync();await b.sync()
+ const [one,two]=(await b.library.listAll()).sort((a,b)=>a.name.localeCompare(b.name))
+ expect(positions(a)).toEqual([.1,.2]);expect(positions(b)).toEqual([.1,.2])
+ write(a,first,second,.27,.2);write(b,one,two,.1,.37)
+ expect(a.backup.markSettingChanged('account',key)).toBe(true)
+ expect(b.backup.markSettingChanged('account',key)).toBe(true)
+ const ownA=await a.backup.captureRoom('account'),ownB=await b.backup.captureRoom('account')
+ await a.backup.receiveSnapshot('account',ownB);await b.backup.receiveSnapshot('account',ownA)
+ expect(positions(a)).toEqual([.27,.37]);expect(positions(b)).toEqual([.27,.37])
+
+ // The remote change can also arrive while the local capture is still queued.
+ write(a,first,second,.31,.37);write(b,one,two,.27,.39)
+ a.backup.markSettingChanged('account',key);b.backup.markSettingChanged('account',key)
+ await b.backup.receiveSnapshot('account',await a.backup.captureRoom('account'))
+ const readyB=await b.backup.captureRoom('account');await b.backup.drainLive('account')
+ await a.backup.receiveSnapshot('account',readyB)
+ expect(positions(a)).toEqual([.31,.39]);expect(positions(b)).toEqual([.31,.39])
+ await a.sync();await b.sync()
+ const fresh=device();await fresh.sync()
+ expect(positions(fresh)).toEqual([.31,.39])
+})
+
+it('keeps a removed book out of the physical room when a peer moves a different book',async()=>{
+ const key='inhouse-read-shelf-physics-v1',a=device(),b=device()
+ const first=await add(a,'one.epub'),second=await add(a,'two.epub')
+ const pose=(book,x)=>[`book:${book.id}`,0,[.1,.02,0,1],[.02,.2,.15],[0,.58,0,.3],x,.06,-.4,null]
+ const write=(d,rows)=>d.storage.setItem(key,JSON.stringify([2,[20261018,0],rows]))
+ write(a,[pose(first,.1),pose(second,.2)]);await a.sync();await b.sync()
+ const [one,two]=(await b.library.listAll()).sort((a,b)=>a.name.localeCompare(b.name))
+ await a.cloud.removeFromShelf(first);a.backup.markBookChanged('account',first.id,['visible']);write(a,[pose(second,.2)])
+ write(b,[pose(one,.1),pose(two,.42)])
+ a.backup.markSettingChanged('account',key);b.backup.markSettingChanged('account',key)
+ const removed=await a.backup.captureRoom('account'),moved=await b.backup.captureRoom('account')
+ await a.backup.receiveSnapshot('account',moved);await b.backup.receiveSnapshot('account',removed)
+ expect(await a.library.get(first.id)).toBeNull();expect(await b.library.get(one.id)).toBeNull()
+ for(const d of [a,b])expect(JSON.parse(d.storage.getItem(key))[2].map(row=>row[5])).toEqual([.42])
+})
+
 it('does not overwrite a newer locally completed count while applying a remote count',async()=>{
  const upload=drive.uploadDriveFile.getMockImplementation()
  drive.uploadDriveFile.mockImplementation(async(...args)=>{const result=await upload(...args);files.get(result.id).md5Checksum='a'.repeat(32);return {...result,md5Checksum:'a'.repeat(32)}})

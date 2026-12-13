@@ -98,9 +98,14 @@ impl Core{
    if !self.dirty_settings.has(&setting.as_str().into()){continue;}
    let value=call(&self.storage,"getItem",&[&setting.as_str().into()])?;if value.is_null(){continue;}
    let value=if setting==crate::room_physics_sync::KEY{crate::room_physics_sync::room_physics_for_cloud(value,records.clone().into())}else{value};
-   let old=get(&settings,setting);if old.is_truthy()&&json(&get(&old,"value"))?==json(&value)?{continue;}
-   let remote=get(&get(&pending,"settings"),setting);let previous=if remote.is_truthy()&&newer(&remote,&old){remote}else{old};
-   let entry=self.setting_stamp(setting,&previous,&value,&get(&touched,setting))?;set(&settings,setting,&entry);
+   let joined=get(&settings,setting);let remote=get(&get(&pending,"settings"),setting);
+   let room=setting==crate::room_physics_sync::KEY;
+   let observed=if room&&remote.is_truthy(){get(&get(&ready.get(0),"settings"),setting)}else{joined.clone()};
+   if observed.is_truthy()&&json(&get(&observed,"value"))?==json(&value)?{continue;}
+   let previous=if !room&&remote.is_truthy()&&newer(&remote,&observed){remote}else{observed};
+   let entry=self.setting_stamp(setting,&previous,&value,&get(&touched,setting))?;
+   let entry=if room{places::merge(setting,&joined,&entry).unwrap_or(entry)}else{entry};
+   set(&settings,setting,&entry);
   }
   *self.hot.borrow_mut()=Some(current.clone());
   let saved=settle(call(&self.host,"mergeBackupCheckpoint",&[&key.into(),&current])).await?;self.guard(generation)?;

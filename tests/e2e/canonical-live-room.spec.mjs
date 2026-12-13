@@ -49,3 +49,88 @@ test('a final live placement survives a delayed checkpoint, resizing, stale fram
   expect(errors).toEqual([])
  }finally{releaseDrive();for(const c of contexts)await c.close()}
 })
+
+test('simultaneous moves on different shelves survive direct delivery and a fresh restore',async({browser},info)=>{
+ test.setTimeout(300000);
+ const key='inhouse-read-shelf-physics-v1',contexts=[];
+ let pauseWrites=false,releaseWrites;
+ const paused=new Promise(resolve=>releaseWrites=resolve);
+ const drive=driveServer({beforeUpload:meta=>pauseWrites&&meta.name?.startsWith('library-v1-')?paused:undefined});
+ const make=async(width,connected=true)=>{
+  const c=await browser.newContext({viewport:{width,height:844},hasTouch:true,isMobile:width<500,reducedMotion:'reduce'});
+  contexts.push(c);if(connected)await drive.connect(c);
+  const p=await c.newPage();await roomProbe(p);return p;
+ };
+ const ids=page=>page.evaluate(async()=>{
+  const db=await new Promise((resolve,reject)=>{
+   const request=indexedDB.open('inhouse-read');
+   request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+  });
+  try{
+   return await new Promise((resolve,reject)=>{
+    const request=db.transaction('books').objectStore('books').getAll();
+    request.onsuccess=()=>resolve(Object.fromEntries(request.result.map(book=>[book.id,book.driveFileId])));
+    request.onerror=()=>reject(request.error);
+   });
+  }finally{db.close();}
+ });
+ const pose=(page,id)=>page.evaluate(({key,id})=>JSON.parse(localStorage.getItem(key)||'null')?.[2]
+  ?.find(row=>row[0]===`book:${id}`)?.slice(5,8),{key,id});
+ const byDrive=(records,driveId)=>Object.keys(records).find(id=>records[id]===driveId);
+ const syncChannels=page=>expect.poll(()=>page.evaluate(()=>__roomChannels.filter(c=>c.readyState==='open').map(c=>c.label)),{timeout:30000})
+  .toEqual(expect.arrayContaining(['inhouse-read-room-v1','inhouse-read-interactive-v1']));
+ const hold=page=>page.evaluate(()=>{
+  globalThis.heldRoomSends=[];globalThis.restoreRoomSend=[];
+  for(const channel of __roomChannels.filter(c=>c.readyState==='open')){
+   const send=channel.send.bind(channel);
+   restoreRoomSend.push(()=>{channel.send=send;});
+   channel.send=data=>heldRoomSends.push(()=>send(data));
+  }
+ });
+ const resume=page=>page.evaluate(()=>{
+  for(const restore of restoreRoomSend)restore();
+  for(const send of heldRoomSends)send();
+  heldRoomSends=[];
+ });
+ const drag=async(page,point,offset)=>{
+  const touch=await page.context().newCDPSession(page);
+  try{
+   const send=(type,x)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y:point.y,id:1}]});
+   await send('touchStart',point.x);
+   await expect(page.locator(`.ihr-spine[data-book-id="${point.id}"]`)).toHaveClass(/is-lifted/);
+   for(let index=1;index<=8;index++)await send('touchMove',point.x+index*offset/8);
+   await send('touchEnd',point.x+offset);
+   await quietShelf(page.locator('.ihr-bookshelf-scene'));
+  }finally{await touch.detach();}
+ };
+ try{
+  const a=await make(390,false);await seedShelf(a);await drive.connect(a.context());await a.reload();
+  await expect.poll(()=>drive.manifests().some(snapshot=>snapshot.books.length===6&&snapshot.settings[key]),{timeout:30000}).toBe(true);
+  const b=await make(940);await b.goto(URL);
+  await expect(b.locator('.ihr-spine')).toHaveCount(6,{timeout:SYNCED_FIRST_SHELF});
+  for(const page of [a,b]){await quietShelf(page.locator('.ihr-bookshelf-scene'));await syncChannels(page);}
+
+  const aPoint=await visibleMiddleBookPoint(a,[.5,.65,.35],0),bPoint=await visibleMiddleBookPoint(b,[.5,.65,.35],2);
+  expect(aPoint).toBeTruthy();expect(bPoint).toBeTruthy();
+  const aIds=await ids(a),bIds=await ids(b),aDrive=aIds[aPoint.id],bDrive=bIds[bPoint.id];
+  expect(aDrive).toBeTruthy();expect(bDrive).toBeTruthy();expect(aDrive).not.toBe(bDrive);
+  const initial=[await pose(a,aPoint.id),await pose(b,bPoint.id)];
+  pauseWrites=true;await Promise.all([a,b].map(hold));
+  await Promise.all([drag(a,aPoint,42),drag(b,bPoint,52)]);
+  const settled=[await pose(a,aPoint.id),await pose(b,bPoint.id)];
+  expect(settled[0]).not.toEqual(initial[0]);expect(settled[1]).not.toEqual(initial[1]);
+  await Promise.all([a,b].map(resume));
+  const phases=async(page,records)=>[await pose(page,byDrive(records,aDrive)),await pose(page,byDrive(records,bDrive))];
+  await expect.poll(()=>phases(a,aIds),{timeout:30000}).toEqual(settled);
+  await expect.poll(()=>phases(b,bIds),{timeout:30000}).toEqual(settled);
+  pauseWrites=false;releaseWrites();
+  await expect.poll(()=>drive.manifests().some(manifest=>{
+   const rows=JSON.parse(manifest.settings[key]?.value??'null')?.[2]||[];
+   return [aDrive,bDrive].every((id,index)=>JSON.stringify(rows.find(row=>row[0]===`book:drive:${id}`)?.slice(5,8))===JSON.stringify(settled[index]));
+  }),{timeout:35000}).toBe(true);
+  const fresh=await make(680);await fresh.goto(URL);await expect(fresh.locator('.ihr-spine')).toHaveCount(6,{timeout:SYNCED_FIRST_SHELF});
+  await quietShelf(fresh.locator('.ihr-bookshelf-scene'));
+  const restored=await phases(fresh,await ids(fresh));expect(restored).toEqual(settled);
+  await info.attach('concurrent-placements',{body:JSON.stringify({initial,settled,restored}),contentType:'application/json'});
+ }finally{releaseWrites();for(const context of contexts)await context.close();}
+});

@@ -108,7 +108,9 @@ impl Core{
    if shared&&!self.dirty_settings.has(&key.into())&&touched<=number_or_zero(&get(old,"at")){return Ok(old.clone());}
    if crate::room_physics_sync::room_physics_equivalent(get(old,"value"),value.clone()){return Ok(old.clone());}
   }
-  self.stamp(old,value,at)
+  let next=self.stamp(old,value,at)?;
+  if key==crate::room_physics_sync::KEY{return Ok(places::edited(key,old,&next).unwrap_or(next));}
+  Ok(next)
  }
  fn sync(self:Rc<Self>,account_id:JsValue)->Promise{
   *self.live_account.borrow_mut()=Some(account_id.clone());
