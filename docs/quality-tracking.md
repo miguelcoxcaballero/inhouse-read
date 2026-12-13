@@ -166,6 +166,8 @@ En 32 pasos consecutivos a DPR 3, Chromium 153 con SwiftShader y CPU limitada 4�
 
 Pages sirvió `main-Byzji_yr.js` y la caché `shelf-launch-cache-CgHND0Hl.js` con versión 1.9.12. La verificación oficial y una sesión independiente abrieron y cerraron un PDF móvil y un EPUB de escritorio sin errores de página. [Verificación pública](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49135532022).
 
+En Chromium, dos contextos independientes con Drive de prueba abrieron canales RTC y convergieron tras el arrastre de un libro, la modificación de su aspecto y el avance de lectura mientras el libro estaba abierto. El caso tardó 2,5 min de reloj, incluida su preparación.
+
 El caso original de inercia falló en el primer candidato con un desplazamiento de 60 px exactos tras soltar. Persiste la incidencia histórica. Tres recorridos trazados sobre la referencia produjeron entre 11,8 y 12,8 px adicionales, con 16–16,1 ms entre el último movimiento y la suelta aun con entrega tardía. No se reprodujo el fallo en esos tres recorridos ni se atribuye al reloj sin una traza fallida. Mantener las aserciones originales. Los tiempos de callbacks y los contadores de dibujo no son tiempos de presentación.
 
 La compilación conjunta pasó 24 pruebas unitarias y los tres recorridos de zoom, inercia y paneo. El retorno nativo fraccional volvió a fallar en la aserción inicial del lomo, antes del gesto de apertura. Se reprodujo el mismo fallo en la referencia 1.9.10. Su traza mostraba la escena montada a 8526,8 ms y la última respuesta registrada de un recurso local a 1029,1 ms. La traza no distingue compilación, preparación de modelos y primer dibujo. Una segunda ejecución en el candidato completó el cierre en 2296,6 ms de su reloj de movimiento, conservó el mismo contexto WebGL a DPR 2,75 y guardó dos PNG idénticos antes y después de exportar. La ejecución sigue registrada como fallo por superar el límite global de 60 s al final del caso. Mantener los límites y el diagnóstico de arranque.
@@ -190,7 +192,7 @@ Con `IHR_READER_CPU=4 IHR_READER_TURNS=6 IHR_READER_PIXELS=1 node scripts/perf/m
 
 La primera prueba táctil del candidato registró un desplazamiento residual de −70,86 px tras el avance. El nodo nuevo había copiado la transformación temporal del gesto anterior. La preparación de la página elimina ese estilo y la pista de composición al clonar las superficies. El recorrido original pasó con las mismas aserciones en la compilación 1.9.13. Pasaron 83 pruebas unitarias, incluida la comparación diferencial de 150 sesiones. En el candidato anterior pasaron nueve recorridos de orden de lectura, narración y fidelidad de imágenes.
 
-La compilación 1.9.13 repitió los seis avances con 37 lecturas del mismo color y cero errores. En dos pares de doce avances con el orden alternado y sin lecturas de píxeles, P50 de referencia → candidato fue 240,1 → 232,0 ms y 249,7 → 121,9 ms. P95/P99 fue 342,6 → 486,5 ms y 468,5 → 170,2 ms. Estas rondas no confirman una mejora de cola.
+La compilación 1.9.13 repitió los seis avances con 37 lecturas del mismo color y cero errores. En dos pares de doce avances con el orden alternado y sin lecturas de píxeles, P50 de referencia → candidato fue 240,1 → 232,0 ms y 249,7 → 121,9 ms. P95/P99 fue 342,6 → 486,5 ms y 468,5 → 170,2 ms. Estas rondas no confirman una mejora de cola. El recorrido de doble pulsación en cerrar y reapertura en la página guardada pasó con la compilación 1.9.13.
 
 ### Incidencia de marcadores y citas concurrentes en 1.9.12
 
