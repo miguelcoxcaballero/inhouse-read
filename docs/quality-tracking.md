@@ -141,6 +141,8 @@ En d6dea11, al entregar el JPEG, la prueba todavía observaba el lienzo temporal
 
 Reproducir con `npx vitest run tests/unit/pdf-cover-close-cancel.test.js tests/unit/cover-encode.test.js tests/unit/pdf-reader-wasm.test.js` después del build. La referencia falla en la aserción de liberación y conserva 900 × 600. El candidato pasa 32 pruebas. La suite diferencial recorre 150 guiones. Mantener sin verificar las puntuaciones de memoria y fiabilidad.
 
+[Verificación pública](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49132064995). Chromium recibió 1.9.10 y main-wztsjzty.js. El PDF móvil y el EPUB de escritorio completaron apertura y vuelta a la estantería sin errores de página. Montaje desde `change`, 483,5 / 1923 ms. Cierre desde `pointerdown` hasta el final DOM, 857,6 / 633 ms. Una muestra por formato con instrumentación activa.
+
 
 ## 1.9.11 · Lectura limitada de portadas al preparar la estantería
 
