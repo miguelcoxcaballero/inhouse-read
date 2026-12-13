@@ -369,6 +369,10 @@ El despliegue de Pages de 1.9.22 terminó 15 min y 2 s después del inicio de su
 
 La 1.9.22 se verificó en el dominio de producción con `main-r1rAS1Ey.js` y `shelf-launch-cache-DRt_abRf.js`. PDF en móvil y EPUB en escritorio abrieron y cerraron sin errores de página.
 
+La comprobación oficial y una ejecución independiente de la 1.9.24 en producción abrieron y cerraron un PDF móvil y un EPUB de escritorio sin errores de página. Pages sirvió `main-Do8kAFNx.js` y `shelf-launch-cache-BvPhKTAH.js`. [Verificación oficial](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49155464282/job/151217595309) · [Propagación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49157258570).
+
+Frente a 1.9.23, las tres capturas de escritorio del recorrido EPUB y el PDF abierto coincidieron píxel a píxel. Tras cerrar el PDF, 318 199 de 329 160 píxeles coincidieron. Las diferencias se concentraron en el primer libro y sus bordes, con una media de 0,397 sobre 255. La captura inicial de 1.9.23 mostró el cuadro provisional y la de 1.9.24 mostró la sala ya pintada. La comparación visual de arranque requiere igualar ese punto de captura.
+
 Sobre el build final 1.9.24, Chromium volvió a comprobar los movimientos simultáneos. El tercer perfil recuperó las dos poses del manifiesto con sus coordenadas exactas. El recorrido de ida y vuelta entre la vista frontal y la isométrica conservó el mismo canvas con DPR ≥3 y sus dimensiones físicas, sin copias de textura durante la vuelta a la vista frontal.
 
 En un par adicional con las mismas entradas y el mismo equipo, se midió primero el candidato y después el control. Con la corrección, los repintados bajaron de 33 a 4 y las composiciones subieron de 4 a 33 en el paneo de 36 muestras. P50 y P95 bajaron de 41,5 y 133,4 ms a 2,4 y 98,8 ms. El P99 pasó de 185,5 a 426,9 ms en ese par. Los callbacks dentro del presupuesto pasaron de 17/50 a 36/48. El límite de 8,33 ms sigue sin acreditarse.
