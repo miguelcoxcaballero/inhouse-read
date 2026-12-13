@@ -183,3 +183,38 @@ it('releases Rust transport handles after repeated account lifecycles',async()=>
   }
   expect(rustUI.ui_live_handles()).toBe(baseline);
 });
+
+it('replays a large checkpoint on a new channel and resumes a paused packet in order',async()=>{
+  const room=new LiveRoom({enabled:()=>true,receive:async()=>{}});
+  rooms.push(room);
+  const value=snapshot(true);
+  value.books=Array.from({length:1000},(_,index)=>({driveFileId:`drive-${index}`,fields:{
+    quotes:{at:10,device:'local',value:[
+      {id:`${index}-first`,text:'A'.repeat(1200),fraction:.15},
+      {id:`${index}-second`,text:'B'.repeat(1200),fraction:.85}
+    ]}
+  }}));
+  value.books[999].fields.readingPosition={at:20,device:'local',value:{fraction:.4,locator:{kind:'pdf-page',value:8}}};
+  await room.publish('account',value);
+  await flush(()=>pcs.some(peer=>peer.channels.some(channel=>channel.label==='inhouse-read-room-v1')));
+  const channel=pcs.flatMap(peer=>peer.channels).find(channel=>channel.label==='inhouse-read-room-v1');
+  const wire=[];
+  vi.spyOn(channel,'send').mockImplementation(part=>{
+    wire.push(part);
+    if (wire.length===2) channel.bufferedAmount=131072;
+  });
+  channel.readyState='open';
+  channel.onopen();
+  expect(wire).toHaveLength(2);
+  channel.bufferedAmount=0;
+  channel.onbufferedamountlow();
+  const stream=new rustUI.RustRoomPacketStream(),decoder=new TextDecoder();
+  const received=wire.flatMap(part=>{
+    const bytes=stream.receive(part);
+    return bytes?[JSON.parse(decoder.decode(bytes)).snapshot]:[];
+  });
+  stream.free();
+  expect(received.length).toBeGreaterThan(1);
+  expect(received[0].books[0].fields.readingPosition.value.locator.value).toBe(8);
+  expect(received.flatMap(part=>part.books)).toHaveLength(1000);
+});

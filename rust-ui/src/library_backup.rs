@@ -162,6 +162,7 @@ impl Core{
   let mut uploaded=0;
   let errors=Array::new();
   let observed=Map::new();
+  let unpublished_covers=Set::new(&JsValue::UNDEFINED);
   // Books this device had removed when the sync read the library. Only an explicit restore (opening the
   // book from Drive) deletes a removal, so one of them on the shelf later, without its removal, was restored
   // by the user while this sync ran: that restore is newer than the removal the sync is about to apply.
@@ -193,7 +194,12 @@ impl Core{
    let mut cover=get(&get(&old,"cover"),"value");
    let book_cover=get(&book,"cover");
    let revision=or(get(&book,"coverUpdatedAt"),0.into());
-   if get(&book_cover,"size").is_truthy()&&(!cover.is_truthy()||get(&cover,"revision")!=revision){
+   let cover_needs_upload=get(&book_cover,"size").is_truthy()&&(!cover.is_truthy()||get(&cover,"revision")!=revision);
+   if cover_needs_upload&&live{
+    // Applying a live position must neither wait on an unrelated Drive write
+    // nor replace a local cover that the next durable sync still has to send.
+    unpublished_covers.add(&id);
+   }else if cover_needs_upload{
     let upload=async{
      let name=format!("cover-{}-{}",id_key,string(&call(&self.host,"randomUUID",&[])?));
      let saved=settle(call(&self.host,"uploadDriveCover",&[&book_cover,&name.into()])).await?;self.guard(generation)?;
@@ -346,7 +352,8 @@ impl Core{
     book=if saved.is_truthy(){saved}else{settle(call(&self.library,"get",&[&get(&book,"id")])).await?};self.guard(generation)?;if !book.is_truthy(){continue;}
    }
    let cover=get(&get(&fields,"cover"),"value");
-   let locally_changed=observed.has(&id.clone().into())&&read(&book,"coverUpdatedAt")?!=get(&observed.get(&id.clone().into()),"coverUpdatedAt");
+   let locally_changed=unpublished_covers.has(&id.clone().into())
+    ||observed.has(&id.clone().into())&&read(&book,"coverUpdatedAt")?!=get(&observed.get(&id.clone().into()),"coverUpdatedAt");
    if !locally_changed&&get(&cover,"fileId").is_truthy()&&(!read(&book,"cover")?.is_truthy()||read(&book,"coverUpdatedAt")?!=get(&cover,"revision")){
     let download=async{
      let blob=settle(call(&self.host,"downloadDriveFile",&[&get(&cover,"fileId"),&object(&[("mimeType",get(&cover,"type"))])])).await?;self.guard(generation)?;

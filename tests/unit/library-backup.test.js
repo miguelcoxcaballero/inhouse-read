@@ -541,3 +541,22 @@ it('omits empty clocks but retains a deletion when the last mark disappears',asy
  expect(fields().bookmarks.value).toEqual([])
  expect(fields().bookmarks.placeClocks).toMatchObject([{deleted:true}])
 })
+
+it('applies a peer reading position without uploading a pending local cover',async()=>{
+  const a=device(),local=await add(a);
+  await a.sync();
+  const b=device();await b.sync();
+  const [remote]=await b.library.listAll();
+  await b.library.patch(remote.id,{cover:new Blob(['local cover edit']),coverUpdatedAt:15});
+  drive.uploadDriveCover.mockClear();
+  const locator={kind:'epub',value:'chapter-9'};
+  await a.library.updateProgress(local.id,.85,locator);
+  expect(a.backup.markBookChanged('account',local.id,['progressFraction','locator','progressUpdatedAt'])).toBe(true);
+  const update=await a.backup.captureRoom('account');
+  await b.backup.receiveSnapshot('account',update);
+  expect(await b.library.get(remote.id)).toMatchObject({progressFraction:.85,locator,coverUpdatedAt:15});
+  expect(drive.uploadDriveCover).not.toHaveBeenCalled();
+  expect(await (await b.library.get(remote.id)).cover.text()).toBe('local cover edit');
+  await b.sync();await a.sync();
+  expect(await (await a.library.get(local.id)).cover.text()).toBe('local cover edit');
+})
