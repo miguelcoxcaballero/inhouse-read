@@ -497,3 +497,20 @@ it('a newer Drive position does not undo a merged bookmark or restore a deleted 
  expect(final.bookmarks.map(x=>x.locator.value)).toEqual([4])
  expect(final.quotes).toEqual([])
 })
+
+it('omits empty clocks but retains a deletion when the last mark disappears',async()=>{
+ const d=device(),original=await add(d)
+ await d.library.patch(original.id,{bookmarks:[],quotes:[]})
+ await d.sync()
+ const fields=()=>[...snapshots.values()][0].books[0].fields
+ for(const name of ['bookmarks','quotes']){
+  expect(fields()[name].value).toEqual([])
+  expect(fields()[name]).not.toHaveProperty('placeClocks')
+ }
+ await d.library.patch(original.id,{bookmarks:[{fraction:.5,locator:{kind:'pdf-page',value:2}}]})
+ await d.sync()
+ await d.library.patch(original.id,{bookmarks:[]})
+ await d.sync()
+ expect(fields().bookmarks.value).toEqual([])
+ expect(fields().bookmarks.placeClocks).toMatchObject([{deleted:true}])
+})

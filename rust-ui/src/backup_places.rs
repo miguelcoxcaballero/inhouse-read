@@ -81,6 +81,9 @@ pub(super) fn edited(field: &str, old: &JsValue, next: &JsValue) -> Option<JsVal
             items.insert(id, Item { value: None, stamp });
         }
     }
+    // Never-used lists have no history. Keep their original wire shape.
+    // A real deletion leaves a nonempty map of tombstones even for value=[].
+    if items.is_empty() { return None; }
     Some(encode(next, &items, get(next,"value")))
 }
 

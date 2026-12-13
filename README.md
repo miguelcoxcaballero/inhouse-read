@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.17 — Compatibilidad de listas vacías
+
+Los libros sin marcadores ni citas mantienen el formato de sincronización anterior. Al borrar la última anotación se conserva el registro de su retirada para que una copia antigua no la restaure.
+
 ## 1.9.16 — Separar el avance de las anotaciones
 
 Al recibir una posición de lectura más reciente desde Drive, el lector conserva las listas de marcadores y citas que gestiona la biblioteca. Sigue importando las listas ausentes y las de libros antiguos sin identidad compartida.

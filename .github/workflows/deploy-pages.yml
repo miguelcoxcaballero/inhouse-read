@@ -49,7 +49,7 @@ jobs:
         run: npx vitest run tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js tests/unit/reader-lazy-policy-wasm.test.js tests/unit/reader-experience.test.js
 
       - name: Protect concurrent reading marks across Drive and direct delivery
-        run: npx vitest run tests/unit/library-backup.test.js tests/unit/live-room-native.test.js tests/unit/cloud-sync.test.js
+        run: npx vitest run tests/unit/library-backup.test.js tests/unit/live-room-native.test.js tests/unit/cloud-sync.test.js tests/unit/cloud-differential.test.js
 
       - name: Check shelf cache compatibility and measure 1024 synthetic covers
         run: |
