@@ -585,3 +585,7 @@ Un perfil limpio por versión, Chromium Linux con gráficos por software, móvil
 |1.9.34|788622 / 881026 / 946772|14027388 → 14766700|1894 → 1894|287 → 281|
 
 PSS suma cinco procesos, incluido el proceso GPU. El valor final subió un 1,63 % entre versiones. Dentro de 1.9.34 creció un 7,46 % entre los ciclos 5 y 30 y osciló entre 881026 y 946772 KiB. Parte de la serie coincidió con la verificación pública en otro navegador. Una pareja no permite atribuir el cambio a una modificación concreta. Falta repetir con documentos grandes, perfiles aislados y Android físico. Memoria y estabilidad siguen NV.
+
+### 1.9.36 · Pruebas de navegador antes de publicar
+
+Ocho casos de Chromium pasaron a la primera con un trabajador en 350 s. Se verificaron la exclusión entre dos pestañas, un reinicio tras perder la respuesta de subida, el arranque con sesión Drive y dos perfiles que movían libros distintos al mismo tiempo y veían el movimiento remoto. Se usó un doble de Drive. Los cuatro recorridos táctiles cubren zoom, selección, inercia, interrupción, cambios de tema y cruce del margen de una estantería iluminada a DPR 3. La primera posición de inercia observada fue 71,27 px a los 99,4 ms. No acredita 120 Hz.
