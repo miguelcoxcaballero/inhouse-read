@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.37 — Una sola comprobación de tamaño por libro
+
+Al dibujar la biblioteca se comprueba una sola vez por libro si ya se conoce el tamaño del lomo. La distribución, las acciones de apertura o reintento y el estado de la estantería usan ese mismo resultado.
+
 ## 1.9.36 — Movimiento de la estantería y sincronización
 
 Al desplazar una vista ampliada de la estantería, el gesto aprovecha las coordenadas del cuadro que ya está en pantalla. Cuando se sincronizan varios libros, Inhouse Read localiza la carpeta de progreso una vez por pasada y consulta por separado el estado de cada libro.

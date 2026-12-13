@@ -589,3 +589,10 @@ PSS suma cinco procesos, incluido el proceso GPU. El valor final subió un 1,63 
 ### 1.9.36 · Pruebas de navegador antes de publicar
 
 Ocho casos de Chromium pasaron a la primera con un trabajador en 350 s. Se verificaron la exclusión entre dos pestañas, un reinicio tras perder la respuesta de subida, el arranque con sesión Drive y dos perfiles que movían libros distintos al mismo tiempo y veían el movimiento remoto. Se usó un doble de Drive. Los cuatro recorridos táctiles cubren zoom, selección, inercia, interrupción, cambios de tema y cruce del margen de una estantería iluminada a DPR 3. La primera posición de inercia observada fue 71,27 px a los 99,4 ms. No acredita 120 Hz.
+
+
+## 1.9.37 · Una sola comprobación de tamaño por libro
+
+La clasificación consultaba el estado en dos recorridos de todos los libros y otra vez para crear cada fila pendiente. En un modelo de 10.000 libros con 2.500 pendientes, las llamadas pasaron de 22.500 a 10.000 con el mismo orden y resultados. El nuevo vector de pares en Rust vive solo durante el renderizado. El ensayo del módulo compilado comprueba los cuatro estados, el lomo visible y los botones. No se infiere un tiempo de apertura a partir del conteo. Se registran también los tiempos de creación de estantería, lomo, canvas y envío en la prueba de 393 px que agotó el plazo original en 1.9.31.
+
+La [web 1.9.35](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49178012315/job/151291866254) abrió PDF y EPUB en 1.403 y 1.530 ms respectivamente. Pasaron 9.601 pruebas unitarias y se omitieron seis. En la prueba de movimiento de dos dispositivos de 1.9.33 se registraron siete archivos para seis libros locales, antes de incorporar la recuperación del identificador de Drive en 1.9.34. Comprobar si reaparece en versiones posteriores.

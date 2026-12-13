@@ -5,8 +5,6 @@ use wasm_bindgen::prelude::*;
 use js_sys::Array;
 use super::{util::*,ctx::{Ctx,RustShelfCtx},screen_plan,objects,covers,style,returning,screen_nodes};
 
-fn geometry_state(ctx:&Ctx,book:&JsValue)->R<JsValue>{ctx.geometry_state(book)}
-
 fn render_inner(ctx:&Rc<Ctx>)->R{
  if ctx.st_true("destroyed"){return Ok(());}
  put(&dataset(&ctx.root),"viewMode",&ctx.st("viewMode"));put(&dataset(&ctx.root),"shelfType",&ctx.st("shelfType"));
@@ -36,8 +34,16 @@ fn render_inner(ctx:&Rc<Ctx>)->R{
  screen_plan::consume_render_requests(ctx);
  let retained=ctx.scene();let previous=if truthy(&retained){Array::from(&get(&ctx.scroller,"children")).iter().collect::<Vec<_>>()}else{Vec::new()};
  if !truthy(&retained){set_text(&ctx.scroller,"");}
- let pending=Array::new();for book in array_of(&ctx.st("books")){if geometry_state(ctx,&book)?!=s("ready"){pending.push(&book);}}
- let ready=Array::new();for book in array_of(&ctx.st("books")){if geometry_state(ctx,&book)?==s("ready"){ready.push(&book);}}
+ // One snapshot per paint. Keep the pending state beside its book so the
+ // status row and physics gate agree with the layout sent to the scene.
+ let mut pending=Vec::new();
+ let ready=Array::new();
+ let measured=s("ready");
+ for book in array_of(&ctx.st("books")){
+  let state=ctx.geometry_state(&book)?;
+  if state==measured{ready.push(&book);}else{pending.push((book,state));}
+ }
+ let physics_ready=pending.is_empty();
  let plant_ctx=ctx.clone();
  let plant_width=fun(move|variant,_|Ok(get(&objects::plant_shelf_object(&plant_ctx,&obj(&[("key",&s("plant")),("variant",&variant)]),objects::plant_scale(&plant_ctx)?)?,"width")));
  let display_width=fun(move|_,style|Ok(get(&style,"width")));
@@ -74,7 +80,7 @@ fn render_inner(ctx:&Rc<Ctx>)->R{
  let fragment=method(&document(),"createDocumentFragment",&[])?;
  let text=if count>0.0{format!("{} {}",ns(count),if count==1.0{"libro"}else{"libros"})}else{String::new()};
  let heading=screen_nodes::build_library_heading(&s(&text));append(&fragment,&heading);
- if pending.length()>0{append(&fragment,&screen_nodes::build_geometry_status(ctx,pending.as_ref())?);}
+ if !physics_ready{append(&fragment,&screen_nodes::build_geometry_status(ctx,pending)?);}
  if count==0.0{append(&fragment,&screen_nodes::build_library_empty(ctx)?);}
  let stage=screen_nodes::build_stage(ctx,width)?;
  let trash=get(&ctx.parts,"trashNode");let catalogue=get(&ctx.parts,"catalogNode");
@@ -105,7 +111,7 @@ fn render_inner(ctx:&Rc<Ctx>)->R{
   let layout=screen_plan::read_shelf_layout(ctx,&stage,width)?;
   method(&get(&global(),"Object"),"defineProperty",&[&layout,&s("cloudRoom"),&obj(&[("value",&ctx.st("cloudRoomPending"))])])?;
   ctx.st_set("cloudRoomPending",&JsValue::FALSE);
-  method(&get(&global(),"Object"),"defineProperty",&[&layout,&s("physicsReady"),&obj(&[("value",&b(pending.length()==0))])])?;
+  method(&get(&global(),"Object"),"defineProperty",&[&layout,&s("physicsReady"),&obj(&[("value",&b(physics_ready))])])?;
   style_prop(&stage,"cssText",&format!("--ihr-cabinet-width:{}px",ns(width)));style_prop(&heading,"cssText","");
   for child in previous{remove(&child);}
   if truthy(&retained){method(&retained,"updateLayout",&[&layout])?;}else{ctx.st_set("shelfScene",&ctx.env("createBookshelfScene",&[&layout])?);}

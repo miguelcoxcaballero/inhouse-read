@@ -46,3 +46,22 @@ describe('word-count geometry is ready before its first painted book',()=>{
     expect(models.bookView).not.toHaveBeenCalled();
   });
 });
+
+it('reads each geometry once per paint and preserves the action for each pending book', () => {
+  const values = ['ready','pending','failed','needs-source']
+  const books = values.map(id=>counted(id,42000))
+  const state = vi.fn(book=>book.id)
+  const open = vi.fn(), retry = vi.fn()
+  shelf=renderBookshelf(container,books,{...options(),getBookGeometryState:state,
+    onBookOpen:open,onBookGeometryRetry:retry})
+  expect(state.mock.calls.map(([book])=>book.id).sort()).toEqual([...values].sort())
+  expect([...container.querySelectorAll('.ihr-spine')].map(node=>node.dataset.bookId)).toEqual(['ready'])
+  const rows = [...container.querySelectorAll('.ihr-library-loading__book')]
+  expect(rows).toHaveLength(3)
+  const click = id => rows.find(row=>row.textContent.includes(id)).querySelector('button').click()
+  click('no se pudo contar')
+  expect(retry).toHaveBeenCalledWith(books[2])
+  click('vuelve a seleccionar')
+  expect(open).toHaveBeenCalledWith(books[3])
+  expect(container.querySelectorAll('.ihr-library-loading__spinner')).toHaveLength(1)
+})

@@ -206,10 +206,9 @@ impl RustShelfCtx{
  #[wasm_bindgen(js_name=spineBodyView)]pub fn spine_body_view(&self,body:JsValue,item:JsValue)->Result<JsValue,JsValue>{spine_body_view(&self.ctx,&body,&item)}
 }
 
-pub fn build_geometry_status(ctx:&Rc<Ctx>,books:&JsValue)->R<JsValue>{
+pub fn build_geometry_status(ctx:&Rc<Ctx>,books:Vec<(JsValue,JsValue)>)->R<JsValue>{
  let status=El::new("div").class("ihr-library-loading ihr-library-loading--books").attr("role","status").attr("aria-live","polite").done();
- for book in array_of(books){
-  let state=ctx.geometry_state(&book)?;
+ for (book,state) in books{
   let row=El::new("div").class("ihr-library-loading__book").done();
   if state==s("pending"){append(&row,&El::new("span").class("ihr-library-loading__spinner").attr("aria-hidden","true").done());}
   let title=or(ctx.env("displayBookTitle",&[&book])?,or(get(&book,"name"),s("Libro")));

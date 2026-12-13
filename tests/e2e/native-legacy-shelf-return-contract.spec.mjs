@@ -15,6 +15,17 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
   await page.emulateMedia({ reducedMotion:'no-preference' })
   const bytes = [...await readFile('tests/e2e/fixtures/tiny.pdf')]
   await page.addInitScript(({ bytes, id, geometry }) => {
+    const times = window.__legacyStartup = {}
+    const watch = new MutationObserver(() => {
+      const now = Math.round(performance.now())
+      if (document.querySelector('.ihr-bookshelf')) times.shelf ??= now
+      if (document.querySelector('.ihr-spine')) times.spine ??= now
+      const canvas = document.querySelector('.ihr-bookshelf-scene')
+      if (canvas) times.canvas ??= now
+      if (Number(canvas?.dataset.renderCount)>0) times.submitted ??= now
+      if (times.spine && times.submitted) watch.disconnect()
+    })
+    watch.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['data-render-count']})
     const image = document.createElement('canvas')
     // This real one-page fixture has a 300 × 200 page and four actual words.
     // Match that ratio and measured length to avoid synthetic geometry changes.
@@ -89,14 +100,17 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
     await expect(spine).toBeVisible()
   } catch (failure) {
     const startup=await page.evaluate(()=>({
+      events:window.__legacyStartup,
       elapsedMs:performance.now(),
       scene:Boolean(document.querySelector('.ihr-bookshelf-scene')),
       assets:performance.getEntriesByType('resource').filter(entry=>new URL(entry.name).origin===location.origin)
         .map(entry=>({file:new URL(entry.name).pathname.split('/').pop(),start:entry.startTime,end:entry.responseEnd}))
     }))
+    console.error('Legacy shelf failed', JSON.stringify(startup))
     await test.info().attach('native-shelf-startup',{body:JSON.stringify(startup),contentType:'application/json'})
     throw failure
   }
+  console.log('Legacy shelf ready', JSON.stringify(await page.evaluate(()=>window.__legacyStartup)))
   const initialRoom = await page.evaluate(() => {
     const shelf = document.querySelector('.ihr-bookshelf-scene')
     const room = document.querySelector('.ihr-bookshelf-native-room-canvas'), gl = room?.getContext('webgl2')
