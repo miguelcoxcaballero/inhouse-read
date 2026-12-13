@@ -178,6 +178,11 @@ async function check(browser, format, width, height, colorScheme) {
     const shelf = page.locator('.ihr-bookshelf-scene')
     await expect(shelf).toBeVisible({timeout:60000})
     await expect(page.locator('#app-version')).toHaveText('Inhouse Read · v' + version)
+    // The canvas can be visible while shaders still link over the startup
+    // placeholder. Keep that interval in the recording and launch metrics.
+    // Compare home screenshots only after a real room draw and a paint turn.
+    await expect(shelf).toHaveAttribute('data-render-count', /^[1-9]\d*$/, {timeout:60000})
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await capture('home')
     const launch = await page.evaluate(() => window.launchReport())
     console.log(JSON.stringify({format,launch}))
