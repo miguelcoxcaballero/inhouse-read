@@ -97,7 +97,9 @@ test('scene startup cost', async ({ page }) => {
     // Sample the handoff without starting a 39 MB download in this diagnostic.
     navigator.serviceWorker.register = async url => {
       const scene = document.querySelector('.ihr-bookshelf-scene');
-      registration.push({at:performance.now(),url:String(url),renderCount:Number(scene?.dataset.renderCount)||0});
+      registration.push({at:performance.now(),url:String(url),renderCount:Number(scene?.dataset.renderCount)||0,
+        stage:Boolean(document.querySelector('.ihr-shelf-stage')), canvas:Boolean(scene),
+        shelfWidth:document.querySelector('.ihr-bookshelf__scroll')?.clientWidth});
       return {};
     };
   });

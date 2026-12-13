@@ -377,3 +377,11 @@ La ruta anterior volvía a copiar el fragmento en WASM y creaba una secuencia UT
 En [el gesto de 1.9.21](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49149521933/job/151192952211) el último sondeo externo leyó 60 px, pero la traza al fallar mostró 195 px en ambos intentos. Medir la primera posición que supera el desplazamiento del dedo en más de un píxel desde pointerup con MutationObserver. Se mantienen los tres segundos máximos y el segundo toque para detener el movimiento. La publicación exige también este recorrido.
 
 En [producción 1.9.23](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49153702375/job/151211915162) se confirmó la versión a los 431 s del inicio del sondeo. Abrieron y cerraron PDF y EPUB. La suite unitaria pasó 9.564 pruebas con seis omitidas. Las tareas largas de arranque llegaron a 2.063 y 3.000 ms con renderizado por software. Las categorías siguen sin puntuación verificada.
+
+## En preparación · Trabajo diferido en la estantería
+
+### Registro del servicio sin conexión
+
+Con Chromium, 36 libros y una demora controlada de 15 s solo en el módulo WASM de la estantería, la referencia pidió registrar el servicio sin conexión a los 10 459 ms, sin cuadros 3D. Su primer cuadro se observó a los 22 845 ms. El candidato inicial también se adelantó, a los 17 619 ms, porque el contenedor todavía no tenía un ancho medido. El candidato corregido registró el servicio a los 27 300,6 ms, 35,5 ms después de su primer cuadro y con la estantería a 390 px de ancho. Los tiempos dependen de la carga del equipo. La prueba intercepta el registro sin iniciar las descargas, por lo que demuestra el orden de arranque. El manifiesto de referencia contiene 115 recursos y 39 720 561 bytes.
+
+Reproducir con `PERF_SPEC=startup PERF_ROUNDS=1 PERF_BOOKS=36 PERF_THROTTLE=1 PERF_TRACE_SHADER=1 PERF_TRACE_OFFLINE_REGISTRATION=1 PERF_SHELF_MODULE_DELAY=15000 PERF_OUT=/tmp/read-offline-registration.json npx playwright test -c scripts/perf/scene-frame.config.mjs`, indicando en `PERF_DIST` el build correspondiente. Se conserva la salida de arranque alternativa para una estantería 2D montada. Falta medir latencia y energía durante la instalación real del servicio.

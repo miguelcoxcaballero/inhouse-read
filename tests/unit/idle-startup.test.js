@@ -74,8 +74,11 @@ describe('startup tasks belong to their document', () => {
     const work=waitForRenderedShelf(document.body,() => mounted).then(done);
     await vi.advanceTimersByTimeAsync(100);
     expect(done).not.toHaveBeenCalled();
-    document.body.innerHTML='<main class="ihr-bookshelf">Sin libros</main>';
+    document.body.innerHTML='<main class="ihr-bookshelf"><div class="ihr-bookshelf__scroll"></div></main>';
     mounted=true;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).not.toHaveBeenCalled();
+    document.querySelector('.ihr-bookshelf__scroll').innerHTML='<div class="ihr-shelf-stage">Sin libros</div>';
     await work;
     expect(done).toHaveBeenCalledWith(true);
     expect(vi.getTimerCount()).toBe(0);

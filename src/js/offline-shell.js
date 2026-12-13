@@ -16,7 +16,10 @@ export function waitForRenderedShelf(root, shelfReady) {
   const ready = () => {
     if (!shelfReady()) return false
     const canvas = root.querySelector('canvas.ihr-bookshelf-scene')
-    return !canvas || Number(canvas.dataset.renderCount) > 0
+    if (canvas) return Number(canvas.dataset.renderCount) > 0
+    // The shelf handle is created even when its first layout has zero
+    // width. The scroller remains empty until a measured layout runs.
+    return Boolean(root.querySelector('.ihr-bookshelf__scroll > :is(.ihr-shelf-stage, .ihr-empty)'))
   }
   if (ready()) return Promise.resolve(true)
   return new Promise(resolve => {
