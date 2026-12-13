@@ -1,6 +1,6 @@
 # inhouse read
 
-## 1.9.11 — Paneo a densidad nativa
+## 1.9.12 — Paneo a densidad nativa
 
 Al desplazar la estantería ampliada, cada nueva imagen incluye un margen que se reutiliza en los movimientos siguientes. La imagen se mantiene en el lienzo a la resolución de pantalla.
 

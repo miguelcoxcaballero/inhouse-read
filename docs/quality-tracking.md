@@ -150,7 +150,7 @@ El cálculo de la clave abría todos los Blob de portada simultáneamente. En V8
 
 Medición en dos procesos Node 22 independientes con 1024 Blob de 64 KiB, calentamiento de 8 portadas, 5 pasadas y GC antes de cada una. Ejecutar node --expose-gc scripts/launch-key.bench.mjs reference y repetir con candidate. Comparar clave, tiempos y máximo RSS del proceso en KiB, que incluye Vite y los datos de entrada. Restaurar los dos módulos shelf-launch desde 22cc3c0 si se altera alguna clave o se confirma una regresión.
 
-## 1.9.11 · paneo ampliado a densidad nativa
+## 1.9.12 · paneo ampliado a densidad nativa
 
 La referencia 1.9.8 hace tres composiciones y trece renderizados completos en dieciséis desplazamientos de 18 px a DPR 3. Agotado el margen de 64 px, el render móvil descartaba la imagen reutilizable y seguía renderizando hasta soltar. Una captura al rebasar el margen redujo los renderizados de 13 a 3. En una comparación de 16 callbacks con CPU limitada 4× y Chromium SwiftShader, el P50 bajó de 12,4 a 3,7 ms y el máximo subió de 24,5 a 49,9 ms. Ese primer candidato no se publicó. Dos imágenes intermedias de 1170 × 2058 px mostraron un error medio RGB inferior a 0,016 sobre 255. La diferencia máxima en un canal fue 16.
 
