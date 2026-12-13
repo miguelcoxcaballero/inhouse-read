@@ -95,3 +95,9 @@ El trabajo verify-public abre HTTPS desde Chromium en perfiles nuevos sin cuenta
 El observador de cierre registra en ms desde pointerdown el clic, la clase de cierre, la página retenida, la salida del lector, el montaje del libro de retorno, la entrega de la página y el final de la clase de cierre. Un campo ausente indica que no se observó esa transición. Son marcas DOM, no presentación en pantalla. El observador se desconecta al terminar.
 
 [1.9.3 grupo 6](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49119368576/job/151096907427) completó 81 pruebas sin reintentar, incluida la igualdad de texturas tras reanudar y el gesto con inercia. Una pasada no descarta intermitencia. [1.9.4 unitarias](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49120457854/job/151100343950) 9526 aprobadas, incluidas las 11 de native-synth-client, y 6 omitidas. Continúan pendientes la revisión de capturas, las pruebas físicas y la convergencia bajo fallos.
+
+## 1.9.5 · regreso con movimiento reducido
+
+[Base 9454bbd, versión 1.9.4](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49123049456). Desde pointerdown, en ms, PDF y EPUB respectivamente. Inicio del cierre 3,2 / 4,1. Página retenida 91,9 / 65,8. Montaje del retorno 513,7 / 156,4. Entrega de página 1094,3 / 624,3. Fin del cierre 3176,6 / 4188,9. La mayor espera ocurre después de entregar la página, aunque las fases con movimiento reducido se configuren en 1 ms.
+
+Conservar la página hasta vaciar la cola de cambios y dibujar el lomo. Evitar la creación del modelo de retorno únicamente con movimiento reducido, página retenida conectada y hueco reservado. Sin cambios en la persistencia ni en las fases con movimiento normal. Antes de actualizar Pages, exigir en Chromium cierre doble, reapertura en la página 2, cero vuelos de retorno y cero capas residuales. Repetir después el escenario HTTPS. Los tiempos de una sola ejecución no certifican fluidez.

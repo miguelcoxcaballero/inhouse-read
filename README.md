@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.5 — Regreso directo con movimiento reducido
+
+Al cerrar un libro con movimiento reducido, la página permanece visible mientras se prepara la estantería. Cuando la página y el hueco del libro están listos, se muestra el lomo sin crear la animación 3D de vuelta.
+
 ## 1.9.4 — Menos copias de audio en Piper
 
 El sintetizador de Android reutiliza el audio y las duraciones cuando la sesión entrega búferes independientes. También libera las entradas si la inferencia falla.

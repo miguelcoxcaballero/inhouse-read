@@ -20,6 +20,13 @@ test('the compiled app closes through Rust once for a double press and preserves
   for(const name of ['instantiate','instantiateStreaming'])if(WebAssembly[name]){const original=WebAssembly[name];WebAssembly[name]=async function(...args){return observe(await Reflect.apply(original,WebAssembly,args))}};
  });
  await openCompiledReaderApp(page);
+ await page.evaluate(()=>{
+  window.closeProof.flights=0
+  new MutationObserver(records=>{
+   for(const record of records)for(const node of record.addedNodes)
+    if(node.classList?.contains('ihr-flyout--return'))window.closeProof.flights++
+  }).observe(document.body,{childList:true,subtree:true})
+ });
  await page.locator('#file-picker').setInputFiles('tests/e2e/fixtures/reading-journey.pdf');
  await expect(page.locator('.pdf-page-canvas')).toBeVisible();await waitForFinalBookGeometry(page,'reading-journey.pdf');
  await page.locator('#reader-next').click();await expect(page.locator('#reader-location')).toHaveAttribute('aria-label',/Página 2 de/);
@@ -30,6 +37,7 @@ test('the compiled app closes through Rust once for a double press and preserves
  await expect(page.locator('#reader-location')).toHaveAttribute('aria-label',/Página 2 de/);
  await page.locator('#reader-back').click();await expect(page.locator('body')).not.toHaveClass(/is-reading|is-closing-reader/,{timeout:30_000});await expect(page.locator('.ihr-flyout')).toHaveCount(0);
  const proof=await page.evaluate(()=>({...window.closeProof,leaks:document.querySelectorAll('.ihr-reader-return-page,.ihr-flyout--return').length}));
- expect(proof.calls.app_close_reader).toBe(3);expect(proof.calls.app_return_page_handoff).toBeGreaterThanOrEqual(2);expect(proof.handoffs).toBe(2);expect(proof.calls.app_reader_relocate).toBeGreaterThan(0);expect(proof.calls.reader_persistable_position).toBeGreaterThan(0);expect(proof.leaks).toBe(0);expect(errors).toEqual([]);
+ expect(proof.calls.app_close_reader).toBe(3);expect(proof.calls.app_return_page_handoff).toBeGreaterThanOrEqual(2);expect(proof.handoffs).toBe(2);expect(proof.calls.app_reader_relocate).toBeGreaterThan(0);expect(proof.calls.reader_persistable_position).toBeGreaterThan(0);expect(proof.leaks).toBe(0);expect(proof.flights).toBe(0);
+ await expect(page.locator('.ihr-spine').first()).not.toHaveClass(/is-away|is-reader-origin/);expect(errors).toEqual([]);
  await info.attach('compiled-native-reader-close',{body:JSON.stringify(proof),contentType:'application/json'});
 });

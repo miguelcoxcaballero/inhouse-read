@@ -17,7 +17,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Check out main
@@ -44,6 +44,11 @@ jobs:
           test -d dist/assets
           touch dist/.nojekyll
           echo "Artefacto de producción: $(find dist -type f | wc -l) archivos, $(du -sh dist | cut -f1)"
+
+      - name: Verify the compiled reader closes and reopens at the saved page
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test tests/e2e/rust-app-reader-close.spec.mjs --workers=1 --retries=0
 
       # Publica directamente a la rama gh-pages, que GitHub Pages sirve sin
       # más procesamiento (Settings -> Pages -> Source = esa rama). Es el

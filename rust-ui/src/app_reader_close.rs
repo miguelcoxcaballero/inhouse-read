@@ -81,7 +81,7 @@ async fn close_body(host:&JsValue,flight:&JsValue,id:&JsValue)->R<()>{
  let shelf=read(&state,"shelf")?;let origin=if absent(&shelf){JsValue::UNDEFINED}else{method(&shelf,"hasReaderOrigin",&[id])?};
  if !truthy(&origin)||!geometry{c::settle(method(host,"refreshShelf",&[&object(&[("immediate",JsValue::TRUE)])?])).await?;}
  let returned=if geometry{
-  let settings=object(&[("pageSnapshot",snapshot),("book",book),("onPageReady",later(host,"app_return_page_handoff",0,&[host,flight])?)])?;
+  let settings=object(&[("pageSnapshot",snapshot),("stillPage",read(flight,"stillPage")?),("book",book),("onPageReady",later(host,"app_return_page_handoff",0,&[host,flight])?)])?;
   let shelf=read(&state,"shelf")?;c::settle(Ok(if absent(&shelf){JsValue::UNDEFINED}else{method(&shelf,"returnToShelf",&[id,&settings])?})).await?
  }else{JsValue::FALSE};
  if !truthy(&returned){

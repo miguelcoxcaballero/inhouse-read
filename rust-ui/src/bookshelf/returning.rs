@@ -139,7 +139,8 @@ async fn return_to_shelf(ctx:Rc<Ctx>,book_id:JsValue,options:JsValue)->R<JsValue
  // `{ pageSnapshot, book:latestBook, onPageReady } = {}`
  let options=if options.is_undefined(){obj(&[])}else{options};
  let page_snapshot=read(&options,"pageSnapshot")?;let latest_book=read(&options,"book")?;let on_page_ready=read(&options,"onPageReady")?;
- let durations=super::book_timing::closing(prefers_reduced_motion());
+ let reduced=prefers_reduced_motion();
+ let durations=super::book_timing::closing(reduced);
  let wanted=book_id_text(&book_id);
  let books=array_of(&ctx.st("books"));
  let record=books.iter().find(|book|string_value(&get(book,"id"))==wanted).cloned();
@@ -179,6 +180,22 @@ async fn return_to_shelf(ctx:Rc<Ctx>,book_id:JsValue,options:JsValue)->R<JsValue
  if !truthy(&spine)||!is_connected(&spine){ctx.st_set("lastOpened",&null());return Ok(JsValue::FALSE);}
 
  if ctx.st_str("viewMode")!="isometric"{method_opt(&spine,"scrollIntoView",&[&obj(&[("block",&s("nearest")),("behavior",&s("instant"))])])?;}
+ // The reader keeps its page over the shelf until the resting spine is painted.
+ // A 1 ms motion still needs a full 3D book, framebuffer and several frames.
+ // Keep the normal handoff when no connected page covers the transition.
+ let still=get(&options,"stillPage");
+ if reduced && truthy(&still) && is_connected(&still) && ctx.st("returningBookId")==wanted {
+  method(&ctx.legacy_value("returnViews"),"clear",&[])?;
+  set_returning_book(&ctx,&null())?;
+  super::screen_lifecycle::apply_deferred_updates(&ctx)?;
+  ctx.scene_call("flush",&[])?;
+  ctx.st_set("lastOpened",&null());
+  let current=spine_of(&ctx,&wanted).unwrap_or(spine);
+  method_opt(&current,"focus",&[&obj(&[("preventScroll",&JsValue::TRUE)])])?;
+  super::covers::maybe_refresh_appearance_styles(&ctx)?;
+  if !absent(&on_page_ready){call(&on_page_ready,"onPageReady",&[])?;}
+  return Ok(JsValue::TRUE);
+ }
  ctx.scene_call("flush",&[])?;
  let rect_value=rect(&spine)?;
  let scene=ctx.scene();
