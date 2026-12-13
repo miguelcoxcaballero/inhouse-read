@@ -288,6 +288,8 @@ La repetición con el APK 1.1.27 en Android 15 emulado abrió la estantería y l
 
 En el vídeo de escritorio oscuro de 1.9.17 se observó una pantalla de carga clara a 9,76 s y papel nocturno a 11,12 s. Aplicar los colores del lector antes de revelar la pantalla. Las cinco paletas conservan sus códigos en un ensayo del adaptador con nodos simulados. Playwright bloquea la descarga de Foliate y comprueba el fondo calculado de cabecera, página y área de lectura durante la espera y después del montaje. Se mantiene la comprobación de accesibilidad y de voz. Registrar por separado aparición del canvas y primera entrega de la escena, primera pintura de contenido y tareas largas hasta la captura de inicio. No atribuir una mejora de velocidad al contorno de carga ni confundir entrega con presentación física.
 
+La 1.9.19 sirvió `main-a3qNhSi7.js` y `shelf-launch-cache-D3DjM2Q9.js`. El verificador de Pages y una ejecución independiente abrieron y cerraron un PDF móvil y un EPUB de escritorio sin errores de página. [Verificación pública](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49146381447/job/151189861088).
+
 ## 1.9.20 · Entrega directa con el lector abierto
 
 Los cambios de marcadores y citas se aplican como altas y retiradas sobre el registro actual dentro de IndexedDB. El panel del lector vuelve a leer sus listas mientras está abierto y descarta respuestas de una apertura anterior. El recorrido con dos navegadores verifica los dos índices locales y ambos paneles antes de soltar la escritura del manifiesto de Drive. El candidato anterior, basado en 1.9.17, completó altas y retiradas en 56,6 s de tiempo de prueba después de corregir la simulación de selección de texto.
