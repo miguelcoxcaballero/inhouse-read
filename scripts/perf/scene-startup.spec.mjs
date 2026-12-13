@@ -55,8 +55,11 @@ test('scene startup cost', async ({ page }) => {
     const getProgramParameter = prototype.getProgramParameter;
     const shaderSource = prototype.shaderSource;
     const attachShader = prototype.attachShader;
+    const linkProgram = prototype.linkProgram;
+    const useProgram = prototype.useProgram;
     const shaders = new WeakMap(), programs = new WeakMap();
-    const trace = window.shaderTrace = { queries:{}, materials:{}, firstFrame:null };
+    const linked = new WeakMap();
+    const trace = window.shaderTrace = { queries:{}, materials:{}, linked:[], firstFrame:null };
     const record = (stats, key, ms) => {
       const sample = stats[key] ??= {calls:0,totalMs:0,maxMs:0};
       sample.calls++;
@@ -73,6 +76,17 @@ test('scene startup cost', async ({ page }) => {
       if (shaders.has(shader)) programs.set(program,shaders.get(shader));
       return attachShader.call(this,program,shader);
     };
+    prototype.linkProgram = function(program) {
+      const sample = { material:programs.get(program) ?? '(without material label)', at:performance.now(), firstUse:null };
+      linked.set(program,sample);
+      trace.linked.push(sample);
+      return linkProgram.call(this,program);
+    };
+    prototype.useProgram = function(program) {
+      const sample = linked.get(program);
+      if (sample?.firstUse === null) sample.firstUse = performance.now();
+      return useProgram.call(this,program);
+    };
     prototype.getProgramParameter = function(program, parameter) {
       const start = performance.now();
       try { return getProgramParameter.call(this,program,parameter); }
@@ -86,7 +100,7 @@ test('scene startup cost', async ({ page }) => {
     };
     const observer = new MutationObserver(records => {
       if (records.some(({ target }) => target.classList?.contains('ihr-bookshelf-scene') && Number(target.dataset.renderCount) > 0)) {
-        trace.firstFrame = structuredClone({ at:performance.now(), queries:trace.queries, materials:trace.materials });
+        trace.firstFrame = structuredClone({ at:performance.now(), queries:trace.queries, materials:trace.materials, linked:trace.linked });
         observer.disconnect();
       }
     });

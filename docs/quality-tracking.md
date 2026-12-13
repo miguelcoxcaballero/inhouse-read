@@ -186,6 +186,8 @@ Reproducir con `PERF_SPEC=startup PERF_ROUNDS=1 PERF_BOOKS=36 PERF_THROTTLE=4 PE
 
 En una recarga de la compilación 1.9.13, el observador registró el primer cuadro de la escena a 15 605,5 ms desde la navegación. Hasta ese punto hubo 32 consultas `ACTIVE_UNIFORMS` por 3247,8 ms. Los programas de `MeshPhysicalMaterial` sumaron 1823,6 ms en 15 consultas y los de `MeshStandardMaterial` 1045,2 ms en siete. Las 32 consultas `ACTIVE_ATTRIBUTES` sumaron 1,1 ms. El navegador ejecutó el perfil software con CPU limitada 4× y había una compilación concurrente en el entorno. Conservar como localización de costes. La comparación de latencia de arranque y el tiempo de presentación real siguen sin verificar.
 
+En una repetición instrumentada, el navegador enlazó 29 programas antes de que la escena registrara su primer cuadro y utilizó 28. El único programa todavía sin uso era de tipo `RawShaderMaterial`. En este escenario, diferir los programas que se enlazan antes del primer cuadro y no se usan aún solo afectaría a uno.
+
 ### Continuidad al pasar una página física de PDF
 
 En 1.9.12, con el corpus ilustrado de 500 páginas, los seis avances muestreados mostraron transparencia y blanco antes de que terminara el dibujo. El candidato conserva el lienzo y el texto anteriores montados hasta que los nuevos estén listos. Después libera los píxeles de la página anterior. La cancelación, el avance rápido y el cierre liberan el lienzo de destino descartado. El PDF en papel también evita reiniciar el mismo lienzo dos veces por eje.
