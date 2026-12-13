@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.16 — Separar el avance de las anotaciones
+
+Al recibir una posición de lectura más reciente desde Drive, el lector conserva las listas de marcadores y citas que gestiona la biblioteca. Sigue importando las listas ausentes y las de libros antiguos sin identidad compartida.
+
 ## 1.9.15 — Vista previa a densidad de pantalla
 
 Al arrancar, la estantería comprueba los píxeles del PNG guardado antes de mostrarlo. Si la imagen tiene menos resolución de la que ocupa en la pantalla, espera a la escena 3D.

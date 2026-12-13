@@ -234,7 +234,12 @@ impl Core{
    // placement nor a finish: a record that has none of its own adopts them.
    if !get(&record,"shelfVisualId").is_string(){assign(&fields,&call(&self.host,"spineCustomization",&[&get(&remote,"appearance")])?)?;}
    else{assign(&fields,&self.missing_identity(&record,&remote)?)?;}
+   // The position file has one timestamp for the whole page. It predates
+   // the library's per-item clocks. Bootstrap an absent list, but never
+   // treat an older copy as an edit to a managed list (including []).
+   let managed=|key:&str| get(&record,"shelfVisualId").is_string() && Array::is_array(&get(&record,key));
    for (key,limit) in [("readingHistory",None),("bookmarks",Some(100.0))]{
+    if key=="bookmarks" && managed(key){continue;}
     let list=get(&remote,key);
     if Array::is_array(&list){
      let cleaned=match limit{Some(limit)=>call(&self.host,"cleanPlaces",&[&list,&JsValue::from_f64(limit)])?,None=>call(&self.host,"cleanPlaces",&[&list])?};
@@ -242,7 +247,7 @@ impl Core{
     }
    }
    let quotes=get(&remote,"quotes");
-   if Array::is_array(&quotes){set(&fields,"quotes",&call(&self.host,"cleanQuotes",&[&quotes])?);}
+   if !managed("quotes") && Array::is_array(&quotes){set(&fields,"quotes",&call(&self.host,"cleanQuotes",&[&quotes])?);}
    set(&fields,"progressUpdatedAt",&remote_updated_at.into());set(&fields,"progressDirty",&JsValue::FALSE);
    set(&fields,"progressStateFileId",&get(&remote,"stateFileId"));
    let (guard,options)=self.guard(&id,book_generation,generation,&record);

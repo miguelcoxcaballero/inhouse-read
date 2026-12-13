@@ -232,3 +232,10 @@ La 1.9.14 superó la comprobación de PDF y EPUB en Chromium sobre Pages. El nav
 ## 1.9.15 · Densidad mínima de la vista previa
 
 Pasaron 106 pruebas unitarias dirigidas y los cinco recorridos de arranque en la compilación 1.9.15. Incluyen web a DPR 1, emulación del contenedor Android, web a DPR 3, cambio de iluminación y rechazo del PNG de baja densidad mientras WASM sigue retenido. En el arranque válido a DPR 3 volvió a mostrarse el mismo PNG de 1170 × 2349, con el primer acceso al nodo a 438,5 ms del reloj del navegador. Se comunicaron 390 × 783 píxeles CSS. El recorrido abre el libro tras entregar el control a la escena 3D. Prueba reproducible con `npx playwright test tests/e2e/shelf-launch.spec.mjs --workers=1 --retries=0`. Sin medición física de nitidez ni frecuencia de pantalla.
+
+
+## 1.9.16 · Separar el avance de las anotaciones
+
+La 1.9.14 superó las 82 pruebas dirigidas de sincronización, incluidas las tres reproducciones de concurrencia y reenvío. La validación pública de PDF y EPUB acabó sin errores. La ruta de progreso seguía copiando las listas del archivo de posición cuando ganaba su fecha de lectura. Una página más reciente podía deshacer la fusión de marcadores o recuperar una cita retirada.
+
+Reutilizar la identidad compartida que ya protege la ubicación en la estantería. Proteger solo campos ya presentes como listas, incluidas las vacías. La cuenta, los libros sin identidad compartida, la página, el historial y la lectura inicial de un campo ausente siguen la ruta existente. No fusionar por texto ni eliminar archivos. Añadir a las pruebas previas un caso unitario y un recorrido con dos bases independientes, archivo de progreso desfasado y nueva sincronización de manifiestos. Verificar los dos almacenes antes de afirmar convergencia. La interoperabilidad con clientes antiguos que solo escriben el archivo de progreso sigue sin verificar. No asignar nota.

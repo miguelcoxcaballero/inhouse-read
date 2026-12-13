@@ -589,3 +589,18 @@ describe('author and spine title in Drive\'s reading file', () => {
   expect(drive.writeDriveProgress.mock.calls.at(-1)[1].appearance).toMatchObject({author:'Escrito ahora',spineTitleOverride:'Mi libro en Drive'})
  })
 })
+
+it('takes a newer page without replacing managed marks or reviving removed quotes',async()=>{
+ const mark={fraction:.4,locator:{kind:'pdf-page',value:4},label:'four',createdAt:40}
+ const stale={...mark,fraction:.3,locator:{kind:'pdf-page',value:3},createdAt:20}
+ const removed={...stale,id:'old',text:'removed',color:'pink'}
+ const record=await library.addOrTouch({sourceType:'drive',driveFileId:'marks',cloudAccountId:'account-1',
+  name:'marks.pdf',shelfVisualId:'original',progressFraction:.2,progressUpdatedAt:100,bookmarks:[mark],quotes:[]})
+ drive.readDriveProgress.mockResolvedValue({fraction:.8,locator:{kind:'pdf-page',value:8},updatedAt:200,
+  bookmarks:[stale],quotes:[removed],readingHistory:[stale],stateFileId:'progress'})
+ await sync.syncBookProgress(record.id)
+ const after=await library.get(record.id)
+ expect(after).toMatchObject({progressFraction:.8,locator:{kind:'pdf-page',value:8},readingHistory:[stale]})
+ expect(after.bookmarks).toEqual([mark])
+ expect(after.quotes).toEqual([])
+})

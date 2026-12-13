@@ -473,3 +473,27 @@ it('replays a removal without quote text and accepts an explicit re-add', async(
  await b.backup.receiveSnapshot('account',deleted)
  expect((await b.library.get(remote.id)).quotes.map(x=>x.text)).toEqual([quote.text])
 })
+
+it('a newer Drive position does not undo a merged bookmark or restore a deleted quote',async()=>{
+ const a=device(),local=await add(a)
+ const item={fraction:.4,locator:{kind:'pdf-page',value:4},label:'four',createdAt:40}
+ const oldQuote={...item,id:'old',text:'former quote',color:'pink'}
+ await a.library.patch(local.id,{bookmarks:[item],quotes:[oldQuote]})
+ await a.sync()
+ const b=device(); await b.sync()
+ const [remote]=await b.library.listAll()
+ expect(remote.shelfVisualId).toBeTruthy()
+ await b.library.patch(remote.id,{quotes:[]})
+ await b.sync()
+ progress.set(remote.driveFileId,{fraction:.8,locator:{kind:'pdf-page',value:8},updatedAt:50_000,
+  bookmarks:[],quotes:[oldQuote],stateFileId:'progress'})
+ await b.cloud.syncBookProgress(remote.id)
+ const after=await b.library.get(remote.id)
+ expect(after.progressFraction).toBe(.8)
+ expect(after.bookmarks.map(x=>x.locator.value)).toEqual([4])
+ expect(after.quotes).toEqual([])
+ await b.sync(); await a.sync()
+ const final=await a.library.get(local.id)
+ expect(final.bookmarks.map(x=>x.locator.value)).toEqual([4])
+ expect(final.quotes).toEqual([])
+})
