@@ -7,6 +7,7 @@ import { settledGeometryLength } from '../../tests/e2e/helpers/settled-geometry-
 const BOOKS = Number(process.env.PERF_BOOKS || 36);
 const THROTTLE = Number(process.env.PERF_THROTTLE || 4);
 const ROUNDS = Number(process.env.PERF_ROUNDS || 3);
+const TRACE_SHADER = process.env.PERF_TRACE_SHADER === '1';
 const PREFIX = 'perf:book:';
 test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, deviceScaleFactor:1 });
 
@@ -48,6 +49,23 @@ async function quiet(page) {
 
 test('scene startup cost', async ({ page }) => {
   const results = [];
+  if (TRACE_SHADER) await page.addInitScript(() => {
+    const prototype = globalThis.WebGL2RenderingContext?.prototype;
+    if (!prototype) return;
+    const getProgramParameter = prototype.getProgramParameter;
+    const queries = window.shaderQueries = {};
+    prototype.getProgramParameter = function(program, parameter) {
+      const start = performance.now();
+      try { return getProgramParameter.call(this,program,parameter); }
+      finally {
+        const ms = performance.now() - start;
+        const query = queries[parameter] ??= {calls:0,totalMs:0,maxMs:0};
+        query.calls++;
+        query.totalMs += ms;
+        query.maxMs = Math.max(query.maxMs,ms);
+      }
+    };
+  });
   await seed(page);
   await page.reload(); await quiet(page);
   for (let round = 0; round < ROUNDS; round++) {
@@ -65,7 +83,8 @@ test('scene startup cost', async ({ page }) => {
     const { profile } = await session.send('Profiler.stop');
     await session.send('Emulation.setCPUThrottlingRate', { rate:1 });
     if (process.env.PERF_OUT) await writeFile(`${process.env.PERF_OUT}.${round}.cpuprofile`, JSON.stringify(profile));
-    results.push({ round, firstFrameMs, quietMs });
+    const shaderQueries = TRACE_SHADER ? await page.evaluate(()=>window.shaderQueries) : undefined;
+    results.push({ round, firstFrameMs, quietMs, shaderQueries });
     console.log(`startup #${round}: first scene frame ${firstFrameMs} ms, quiet ${quietMs} ms`);
     await session.detach();
   }
