@@ -538,10 +538,12 @@ async fn draw_canvas(s: &JsValue, page: &JsValue, state: &JsValue, valid: &Valid
     let filter = at(&dep(s, "PDF_PAGE_FILTERS"), &get(&prefs(s), "theme"));
     let original = if filter == "none" { canvas.clone() } else { method(&document(), "createElement", &[&"canvas".into()])? };
     set(state, "originalCanvas", &original)?;
-    set(&original, "width", &get(&canvas, "width"))?;
-    set(&original, "height", &get(&canvas, "height"))?;
-    set(&get(&original, "style"), "width", &get(&get(&canvas, "style"), "width"))?;
-    set(&get(&original, "style"), "height", &get(&get(&canvas, "style"), "height"))?;
+    if original != canvas {
+        set(&original, "width", &get(&canvas, "width"))?;
+        set(&original, "height", &get(&canvas, "height"))?;
+        set(&get(&original, "style"), "width", &get(&get(&canvas, "style"), "width"))?;
+        set(&get(&original, "style"), "height", &get(&get(&canvas, "style"), "height"))?;
+    }
     let context = method(&original, "getContext", &[&"2d".into()])?;
     let task = method(page, "render", &[&plain(&[("canvasContext", context), ("viewport", viewport.clone()), ("recordImages", JsValue::TRUE)])?])?;
     set(state, "renderTask", &task)?;

@@ -64,6 +64,22 @@ beforeEach(() => {
 afterEach(() => { reader?.close(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = '' })
 
 describe('PDF complete render reuse', () => {
+  it.each(['paper','night'])('sets the dimensions once on each raster when turning a %s page', async theme => {
+    await open({ preferences:{ theme } })
+    const display = container.querySelector('.pdf-page-canvas')
+    const setWidth = vi.spyOn(HTMLCanvasElement.prototype, 'width', 'set')
+    const setHeight = vi.spyOn(HTMLCanvasElement.prototype, 'height', 'set')
+    await reader.goToPage(2)
+    const original = renders.at(-1).canvas
+    expect(original === display).toBe(theme === 'paper')
+    for (const canvas of new Set([display, original])) {
+      expect(setWidth.mock.contexts.filter(target => target === canvas)).toHaveLength(1)
+      expect(setHeight.mock.contexts.filter(target => target === canvas)).toHaveLength(1)
+      expect([canvas.width,canvas.height]).toEqual([780,1170])
+    }
+    expect(container.querySelector('.pdf-text-layer').textContent).toBe('Page 2.')
+  })
+
   it('opens page 1 by default and restores an unchanged saved page without painting it again', async () => {
     await open(); await reader.goToPage(3)
     const canvas = container.querySelector('canvas'), span = container.querySelector('.pdf-text-layer span')
