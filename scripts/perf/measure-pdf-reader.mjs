@@ -16,7 +16,15 @@ try {
   page.on('pageerror',error=>errors.push(error.message));
   await page.addInitScript(()=>{
     const longs = [];
-    new PerformanceObserver(list=>{for(const entry of list.getEntries()) longs.push([entry.startTime,entry.duration]);}).observe({type:'longtask',buffered:true});
+    const collect = entries => {
+      for (const entry of entries) if (entry.duration > 50) longs.push([entry.startTime,entry.duration]);
+    };
+    const tasks = new PerformanceObserver(list=>collect(list.getEntries()));
+    tasks.observe({type:'longtask',buffered:true});
+    window.readPDFLongTasks = () => {
+      collect(tasks.takeRecords());
+      return longs;
+    };
     function measure(selector,type,number) {
       const target = document.querySelector(selector);
       window.currentReadingSample = new Promise((resolve,reject)=>{
@@ -28,7 +36,7 @@ try {
           if (location !== `Progreso y capítulos, Página ${number} de 500` || surface?.getAttribute('aria-busy') !== 'false' || !surface.querySelector('canvas')?.width) return;
           observer.disconnect(); clearTimeout(timer);
           const end = performance.now();
-          resolve({durationMs:end-begin,longTasks:longs.filter(([start,duration])=>start<end&&start+duration>begin).length});
+          resolve({begin,end,durationMs:end-begin});
         };
         const observer = new MutationObserver(finished);
         target.addEventListener(type,()=>{ begin = performance.now(); finished(); },{capture:true,once:true});
@@ -69,6 +77,13 @@ try {
     await page.locator(next).click();
     const sample=await page.evaluate(()=>currentReadingSample);
     samples.push({...sample,heapBytes:await heap()});
+  }
+  const taskIntervals=await page.evaluate(async()=>{
+    await new Promise(resolve=>setTimeout(resolve,0));
+    return readPDFLongTasks();
+  });
+  for (const sample of [first,...samples]) {
+    sample.longTasks=taskIntervals.filter(([start,duration])=>start<sample.end&&start+duration>sample.begin).length;
   }
   const times = samples.map(s=>s.durationMs).sort((a,b)=>a-b);
   const percentile = rank => times[Math.ceil(rank/100*times.length)-1];
