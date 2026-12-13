@@ -25,6 +25,17 @@ describe('Rust room packet stream',()=>{
   expect(JSON.parse(header).size).toBe(7);expect(decoder.decode(stream.next())).toBe('current')
   expect(decoder.decode(join(take(stream)))).toBe('latest');expect(stream.next()).toBeUndefined();stream.free()
  })
+ it('replaces an unsent checkpoint only with another complete sequence',()=>{
+  const tx=new ui.RustRoomPacketStream(),rx=new ui.RustRoomPacketStream();
+  expect(tx.queueCheckpoint([bytes('first'),bytes('superseded')])).toBe(true);
+  const header=tx.next();
+  expect(tx.queueCheckpoint([bytes('valid'),new Uint8Array(LIMIT+1)])).toBe(false);
+  expect(tx.queueCheckpoint([bytes('next'),bytes('last')])).toBe(true);
+  const decoded=[header,...take(tx)].flatMap(part=>{
+   const assembled=rx.receive(part);return assembled?[decoder.decode(assembled)]:[];
+  });
+  expect(decoded).toEqual(['first','next','last']);tx.free();rx.free();
+ })
  it('shares a single encoded state buffer across independent peer queues',()=>{
   const a=new ui.RustRoomPacketStream(),b=new ui.RustRoomPacketStream(),buffer=bytes('shared state')
   a.queue(buffer);b.queue(buffer);a.next();b.next();expect(a.next().buffer).toBe(buffer.buffer);expect(b.next().buffer).toBe(buffer.buffer)

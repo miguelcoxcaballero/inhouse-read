@@ -20,6 +20,42 @@ describe('native direct-room protocol',()=>{
   for(let i=0;i<130;i++)expect(room.receive(packet(snapshot(),{id:`packet-${i}`}))?.snapshot).toBeTruthy()
   expect(room.receive(packet(snapshot(),{id:'packet-129'}))).toMatchObject({duplicate:true});expect(room.receive(packet(snapshot(),{id:'packet-0'}))?.snapshot).toBeTruthy();room.free()
  })
+ it('can deliver a reading position in a library over the full snapshot limit',()=>{
+  const room=new ui.RustLiveRoom('account','peer-a');
+  const checkpoint={schemaVersion:1,settings:{},books:Array.from({length:1000},(_,index)=>({
+   driveFileId:`drive-${index}`,fields:{title:stamp(`Book ${index+1}`),quotes:stamp([
+    {id:`${index}-1`,text:'A'.repeat(1200),fraction:.15},
+    {id:`${index}-2`,text:'B'.repeat(1200),fraction:.85}
+   ])}
+  }))};
+  const position={fraction:.4,locator:{kind:'pdf-page',value:8}};
+  checkpoint.books[999].fields.readingPosition=stamp(position,20);
+  checkpoint.settings.theme=stamp('night',20);
+  const encoder=new TextEncoder(), decoder=new TextDecoder();
+  expect(encoder.encode(JSON.stringify(checkpoint)).length).toBeGreaterThan(2*1024*1024);
+  const parts=room.publishCheckpoint(checkpoint,'reading-position-update');
+  const packets=parts.map(part=>encoder.encode(part));
+  expect(packets.length).toBeGreaterThan(1);
+  expect(packets.every(part=>part.length<=2*1024*1024)).toBe(true);
+  expect(packets[0].length).toBeLessThan(64*1024);
+  expect(JSON.parse(parts[0]).snapshot.books[0].fields.readingPosition.value).toEqual(position);
+  expect(room.checkpointParts()).toEqual(parts);
+  const tx=new ui.RustRoomPacketStream(), rx=new ui.RustRoomPacketStream(), receiver=new ui.RustLiveRoom('account','peer-b');
+  expect(tx.queueCheckpoint(packets)).toBe(true);
+  let wire, merged={books:{},settings:{}};
+  while((wire=tx.next())!==undefined){
+   const bytes=rx.receive(wire);if(!bytes)continue;
+   const value=receiver.receive(decoder.decode(bytes)).snapshot;
+   const books=Object.fromEntries(value.books.map(book=>[book.driveFileId,book.fields]));
+   merged=ui.library_merge_checkpoint(merged,{books,settings:value.settings});
+  }
+  expect(Object.keys(merged.books)).toHaveLength(1000);
+  expect(merged.books['drive-999'].readingPosition.value).toEqual(position);
+  expect(merged.settings.theme.value).toBe('night');
+  expect(room.publishCheckpoint(checkpoint,'equivalent')).toEqual([]);
+  expect(room.checkpointParts()).toHaveLength(parts.length);
+  tx.free();rx.free();receiver.free();room.free();
+ })
  it('deterministically elects the offerer, rejects stale SDP and times out negotiation',()=>{
   const a=new ui.RustLiveRoom('account','peer-a'),b=new ui.RustLiveRoom('account','peer-b'),now=Date.now(),file=peer=>({id:'file',name:`live-v1-${peer}.json`,modifiedTime:new Date(now).toISOString()})
   expect(a.observe([file('peer-b')],now).map(v=>v[0])).toEqual(['read','offer']);expect(b.observe([file('peer-a')],now).map(v=>v[0])).toEqual(['read'])

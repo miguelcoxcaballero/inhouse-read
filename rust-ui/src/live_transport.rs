@@ -376,6 +376,16 @@ pub fn live_transport_send(peer:JsValue,packet:JsValue,host:JsValue)->R<()>{
     let data=if packet.is_string(){utf8(&host,&packet)?}else{packet};
     if truthy(&method(&read(&peer,"stream")?,"queue",&[&data])?){live_transport_pump(peer)?;}Ok(())
 }
+fn encode_checkpoint(parts:&Array,host:&JsValue)->R<Array>{
+    let encoded=Array::new();
+    for part in parts.iter(){encoded.push(&utf8(host,&part)?);}
+    Ok(encoded)
+}
+fn send_checkpoint(peer:JsValue,parts:&Array,host:&JsValue)->R<()>{
+    if parts.length()==1{return live_transport_send(peer,parts.get(0),host.clone());}
+    if parts.length()>1&&truthy(&method(&read(&peer,"stream")?,"queueCheckpoint",&[parts.as_ref()])?){live_transport_pump(peer)?;}
+    Ok(())
+}
 #[wasm_bindgen]
 pub fn live_transport_pump(peer:JsValue)->R<()>{
     let c=read(&peer,"channel")?;if !open(&c)?{return Ok(());}
@@ -413,7 +423,8 @@ pub fn live_transport_channel_event(s:JsValue,p:JsValue,c:JsValue,kind:&str,even
     }else{match event{
         "open"=>if valid_peer(&host,&s,&p)?{set(&p,"open",&JsValue::TRUE)?;set(&p,"lastReceived",&clock(&host)?)?;
             if open(&read(&p,"interactive")?)?{method(&read(&s,"native")?,"connected",&[&read(&p,"id")?])?;}
-            live_transport_send(p.clone(),read(&read(&s,"native")?,"latest")?,host.clone())?;live_transport_health(s,p,host)?;},
+            let parts=Array::from(&method(&read(&s,"native")?,"checkpointParts",&[])?);
+            send_checkpoint(p.clone(),&encode_checkpoint(&parts,&host)?,&host)?;live_transport_health(s,p,host)?;},
         "close"=>if valid_peer(&host,&s,&p)?{failed(&host,&s,&read(&p,"id")?)?;},
         "low"=>live_transport_pump(p)?,_=>{}
     }}Ok(())
@@ -580,11 +591,15 @@ pub fn live_transport_peer_event(s:JsValue,p:JsValue,event:&str,host:JsValue)->R
 
 #[wasm_bindgen]
 pub fn live_transport_publish_now(s:JsValue,host:JsValue)->R<()>{
-    let packet=method(&read(&s,"native")?,"publish",&[&read(&s,"latest")?,&random_id(&host)?])?;
-    if !truthy(&packet){return Ok(());}broadcast(&s,"snapshot",&packet)?;let encoded=utf8(&host,&packet)?;
+    let parts=Array::from(&method(&read(&s,"native")?,"publishCheckpoint",&[&read(&s,"latest")?,&random_id(&host)?])?);
+    if parts.length()==0{return Ok(());}
+    for packet in parts.iter(){broadcast(&s,"snapshot",&packet)?;}
+    let encoded=encode_checkpoint(&parts,&host)?;
     let peers=method(&read(&s,"peers")?,"values",&[])?;
-    for p in js_sys::try_iter(&peers)?.ok_or_else(||js_sys::TypeError::new("Peer map is not iterable"))?{live_transport_send(p?,encoded.clone(),host.clone())?;}
-    set(&s,"statePending",&packet)?;live_transport_schedule_state(s,host,150.0)
+    for p in js_sys::try_iter(&peers)?.ok_or_else(||js_sys::TypeError::new("Peer map is not iterable"))?{send_checkpoint(p?,&encoded,&host)?;}
+    // The mailbox is itself bounded to one packet. Deliver the recent part
+    // first and leave the full backup to the durable Drive manifest.
+    set(&s,"statePending",&parts.get(0))?;live_transport_schedule_state(s,host,150.0)
 }
 #[wasm_bindgen]
 pub fn live_transport_publish(account:JsValue,snapshot:JsValue,host:JsValue)->Promise{
@@ -637,7 +652,8 @@ pub fn live_transport_tabs_message(s:JsValue,data:JsValue,host:JsValue)->Promise
         if !valid(&host,&s)?||(!absent(&data)&&read(&data,"from")?==read(&s,"own")?){return Ok(JsValue::UNDEFINED);}
         let kind=if absent(&data){JsValue::UNDEFINED}else{read(&data,"t")?};
         if kind==JsValue::from_str("state-request"){
-            let latest=read(&read(&s,"native")?,"latest")?;if truthy(&latest){broadcast(&s,"snapshot",&latest)?;}
+            let parts=Array::from(&method(&read(&s,"native")?,"checkpointParts",&[])?);
+            for packet in parts.iter(){broadcast(&s,"snapshot",&packet)?;}
         }else if kind==JsValue::from_str("motion"){
             let packet=method(&read(&s,"native")?,"receiveMotion",&[&read(&data,"packet")?])?;
             if truthy(&packet){method(&host,"motion",&[&read(&s,"account")?,&packet])?;forward_motion(&s,&read(&data,"packet")?,&read(&packet,"from")?)?;}

@@ -1,7 +1,8 @@
 //! Bounded room-packet framing. Uint8Array buffers remain browser-owned: Rust
 //! keeps handles and returns views, without copying outgoing bytes through WASM.
 use wasm_bindgen::prelude::*;
-use js_sys::{ArrayBuffer,JSON,Uint8Array};
+use js_sys::{Array,ArrayBuffer,JSON,Uint8Array};
+use std::collections::VecDeque;
 use crate::cloud_host::{get,error};
 const LIMIT:u32=2*1024*1024;
 const CHUNK:u32=16000;
@@ -15,7 +16,7 @@ fn byte_view(data:JsValue)->Option<Uint8Array>{
 struct Sending{data:Uint8Array,offset:u32,header:bool}
 struct Receiving{data:Uint8Array,offset:u32}
 #[wasm_bindgen]
-pub struct RustRoomPacketStream{queued:Option<Uint8Array>,sending:Option<Sending>,receiving:Option<Receiving>}
+pub struct RustRoomPacketStream{queued:VecDeque<Uint8Array>,sending:Option<Sending>,receiving:Option<Receiving>}
 impl RustRoomPacketStream{
  fn accept(&mut self,data:JsValue)->Result<JsValue,JsValue>{
   if let Some(header)=data.as_string(){
@@ -33,15 +34,23 @@ impl RustRoomPacketStream{
 }
 #[wasm_bindgen]
 impl RustRoomPacketStream{
- #[wasm_bindgen(constructor)]pub fn new()->Self{Self{queued:None,sending:None,receiving:None}}
+ #[wasm_bindgen(constructor)]pub fn new()->Self{Self{queued:VecDeque::new(),sending:None,receiving:None}}
  /// Keep a single pending complete packet behind the in-flight one.
  pub fn queue(&mut self,data:JsValue)->bool{
   let Some(data)=byte_view(data)else{return false;};
-  if data.length()==0||data.length()>LIMIT{return false;}self.queued=Some(data);true
+  if data.length()==0||data.length()>LIMIT{return false;}
+  self.queued.clear();self.queued.push_back(data);true
+ }
+ /// Replace the unsent parts only after the new complete checkpoint is ready.
+ /// An in-flight wire packet keeps its current header and all remaining bytes.
+ pub fn queueCheckpoint(&mut self,parts:Array)->bool{
+  let next:Option<VecDeque<_>>=parts.iter().map(|value|byte_view(value).filter(|data|data.length()>0&&data.length()<=LIMIT)).collect();
+  let Some(next)=next.filter(|next|!next.is_empty())else{return false;};
+  self.queued=next;true
  }
  /// The host reads RTC.bufferedAmount before asking for the next wire part.
  pub fn next(&mut self)->JsValue{
-  if self.sending.is_none(){let Some(data)=self.queued.take()else{return JsValue::UNDEFINED;};self.sending=Some(Sending{data,offset:0,header:false});}
+  if self.sending.is_none(){let Some(data)=self.queued.pop_front()else{return JsValue::UNDEFINED;};self.sending=Some(Sending{data,offset:0,header:false});}
   let sending=self.sending.as_mut().unwrap();
   if !sending.header{sending.header=true;return format!("{{\"v\":1,\"size\":{}}}",sending.data.length()).into();}
   let end=(sending.offset+CHUNK).min(sending.data.length());let part=sending.data.subarray(sending.offset,end);sending.offset=end;
@@ -50,5 +59,5 @@ impl RustRoomPacketStream{
  pub fn receive(&mut self,data:JsValue)->Result<JsValue,JsValue>{
   let result=self.accept(data);if result.is_err(){self.receiving=None;}result
  }
- pub fn clear(&mut self){self.queued=None;self.sending=None;self.receiving=None;}
+ pub fn clear(&mut self){self.queued.clear();self.sending=None;self.receiving=None;}
 }

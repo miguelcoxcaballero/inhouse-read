@@ -5,9 +5,10 @@ use wasm_bindgen::prelude::*;
 use js_sys::{Array,JSON,Object};
 use crate::cloud_host::*;
 const MAX_PACKET:usize=2*1024*1024;
+const FIRST_PACKET_BUDGET:usize=64*1024;
 const MAX_PEERS:usize=8;
 #[derive(Default)]struct Peer{file:String,modified:String,read:f64,started:f64,retry:f64,status:u8,nonce:String,failures:u32,sdp:String}
-#[wasm_bindgen]pub struct RustLiveRoom{account:String,own:String,peers:BTreeMap<String,Peer>,seen:VecDeque<String>,last_key:String,last_packet:String,motion_sequence:u64,motion_seen:BTreeMap<String,f64>,motion_tip:String,motion_lineage:Vec<String>,motion_rest:BTreeMap<String,JsValue>}
+#[wasm_bindgen]pub struct RustLiveRoom{account:String,own:String,peers:BTreeMap<String,Peer>,seen:VecDeque<String>,last_key:String,last_packet:String,checkpoint_parts:Vec<String>,motion_sequence:u64,motion_seen:BTreeMap<String,f64>,motion_tip:String,motion_lineage:Vec<String>,motion_rest:BTreeMap<String,JsValue>}
 fn identity(value:&str)->bool{!value.is_empty()&&value.len()<=128&&value.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')}
 fn pairs(value:&JsValue)->JsValue{
  let result=Array::new();let source=if value.is_object(){value.clone()}else{object(&[])};
@@ -33,11 +34,54 @@ fn valid_snapshot(snapshot:&JsValue)->bool{
   id.is_string()&&identity(&string(&id))&&!["__proto__","prototype","constructor"].contains(&string(&id).as_str())&&registers(&fields,64)
  })
 }
+fn most_recent_book_field(book:&JsValue)->f64{
+ let fields=get(book,"fields");
+ Object::keys(fields.unchecked_ref()).iter().fold(0.0,|at,key|at.max(number(&get(&get(&fields,&string(&key)),"at"))))
+}
+impl RustLiveRoom{
+ fn envelope(&self,snapshot:JsValue,id:&str)->Result<String,JsValue>{
+  json(&object(&[("v",1.into()),("account",self.account.clone().into()),("from",self.own.clone().into()),("id",id.into()),("snapshot",snapshot)]))
+ }
+ /// Each part is a complete v1 register message. Their union is the original
+ /// checkpoint, and a reader on the previous protocol can apply them in order.
+ fn partition(&self,snapshot:&JsValue,id:&str)->Result<Vec<String>,JsValue>{
+  let mut books:Vec<_>=Array::from(&get(snapshot,"books")).iter().map(|book|(most_recent_book_field(&book),book)).collect();
+  books.sort_by(|(a,_),(b,_)|b.total_cmp(a));
+  let empty=object(&[]);
+  let device=get(snapshot,"deviceId");
+  let packet_base=|index:usize|{
+   let settings=if index==0{get(snapshot,"settings")}else{empty.clone()};
+   let frame=object(&[("schemaVersion",1.into()),("deviceId",device.clone()),("settings",settings),("books",Array::new().into())]);
+   // The final property is always the empty `books` array. The serialized rows
+   // are inserted here without a second stringify or an estimated UTF-8 size.
+   let mut packet=self.envelope(frame,&format!("{id}-{index}"))?;
+   let Some(prefix)=packet.strip_suffix("]}}")else{return Err(error("Invalid live checkpoint framing"));};
+   packet.truncate(prefix.len());
+   Ok::<String,JsValue>(packet)
+  };
+  let mut parts=Vec::new();
+  let mut packet=packet_base(0)?;
+  if packet.len()+3>MAX_PACKET{return Ok(Vec::new());}
+  let mut rows=0;
+  for (_,book) in books{
+   let row=json(&book)?;
+   let size=packet.len()+row.len()+usize::from(rows>0)+3;
+   if size>MAX_PACKET || parts.is_empty()&&rows>0&&size>FIRST_PACKET_BUDGET{
+    packet.push_str("]}}");parts.push(packet);packet=packet_base(parts.len())?;rows=0;
+   }
+   if packet.len()+row.len()+3>MAX_PACKET{return Ok(Vec::new());}
+   if rows>0{packet.push(',');}
+   packet.push_str(&row);rows+=1;
+  }
+  if packet.len()+3>MAX_PACKET{return Ok(Vec::new());}
+  packet.push_str("]}}");parts.push(packet);Ok(parts)
+ }
+}
 #[wasm_bindgen]
 impl RustLiveRoom{
  #[wasm_bindgen(constructor)]pub fn new(account:String,own:String)->Result<RustLiveRoom,JsValue>{
   if account.is_empty()||account.len()>256||!identity(&own){return Err(error("Invalid live identity"));}
-  Ok(Self{account,own,peers:BTreeMap::new(),seen:VecDeque::new(),last_key:String::new(),last_packet:String::new(),motion_sequence:0,motion_seen:BTreeMap::new(),motion_tip:String::new(),motion_lineage:Vec::new(),motion_rest:BTreeMap::new()})
+  Ok(Self{account,own,peers:BTreeMap::new(),seen:VecDeque::new(),last_key:String::new(),last_packet:String::new(),checkpoint_parts:Vec::new(),motion_sequence:0,motion_seen:BTreeMap::new(),motion_tip:String::new(),motion_lineage:Vec::new(),motion_rest:BTreeMap::new()})
  }
  pub fn observe(&mut self,files:JsValue,now:f64)->JsValue{
   let actions=Array::new();
@@ -108,10 +152,22 @@ impl RustLiveRoom{
  }
  pub fn publish(&mut self,snapshot:JsValue,id:String)->Result<JsValue,JsValue>{
   if !valid_snapshot(&snapshot)||!identity(&id){return Ok(JsValue::NULL);}
-  let key=snapshot_key(&snapshot)?;let packet=object(&[("v",1.into()),("account",self.account.clone().into()),("from",self.own.clone().into()),("id",id.into()),("snapshot",snapshot)]);
-  let encoded=JSON::stringify(&packet)?.as_string().unwrap_or_default();if encoded.len()>MAX_PACKET{return Ok(JsValue::NULL);}
+  let key=snapshot_key(&snapshot)?;
+  let encoded=self.envelope(snapshot,&id)?;if encoded.len()>MAX_PACKET{return Ok(JsValue::NULL);}
   self.last_packet=encoded.clone();if key==self.last_key{return Ok(JsValue::NULL);}self.last_key=key;Ok(encoded.into())
  }
+ pub fn publishCheckpoint(&mut self,snapshot:JsValue,id:String)->Result<Array,JsValue>{
+  if !valid_snapshot(&snapshot)||!identity(&id){return Ok(Array::new());}
+  let key=snapshot_key(&snapshot)?;
+  let encoded=self.envelope(snapshot.clone(),&id)?;
+  let parts=if encoded.len()<=MAX_PACKET{vec![encoded]}
+   else if id.len()<=120{self.partition(&snapshot,&id)?}else{Vec::new()};
+  if parts.is_empty(){return Ok(Array::new());}
+  self.checkpoint_parts=parts;
+  if self.last_key==key{return Ok(Array::new());}
+  self.last_key=key;Ok(self.checkpointParts())
+ }
+ pub fn checkpointParts(&self)->Array{self.checkpoint_parts.iter().map(|part|JsValue::from_str(part)).collect()}
  #[wasm_bindgen(getter)]pub fn latest(&self)->String{self.last_packet.clone()}
  pub fn publishMotion(&mut self,frame:JsValue)->Result<JsValue,JsValue>{
   if !crate::room_motion::valid(&frame){return Ok(JsValue::NULL);}
