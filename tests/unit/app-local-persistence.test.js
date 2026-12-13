@@ -95,7 +95,7 @@ beforeEach(async () => {
   state.measureFileLength = vi.fn(async () => ({ wordCount:600, wordCountVersion:2,
     wordCountComplete:true, estimatedPageCount:2, lengthSource:'text' }))
   vi.stubGlobal('Blob', NativeBlob); vi.stubGlobal('File', NativeFile)
-  vi.stubGlobal('navigator', { userAgent:'InhouseReadApp/1.1.3', onLine:true })
+  vi.stubGlobal('navigator', { userAgent:'InhouseReadApp/1.1.3', language:'es-ES', onLine:true })
   vi.stubGlobal('alert', vi.fn())
   vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -112,8 +112,7 @@ beforeEach(async () => {
   await vi.waitFor(() => expect(state.options).toBeTruthy())
   await vi.waitFor(() => expect(state.experience).toBeTruthy())
   const drive = await import('../../src/js/drive-client.js')
-  // Reader setup and silent Drive restoration finish independently.
-  await vi.waitFor(() => expect(drive.requestDriveAccess).toHaveBeenCalledWith({ interactive:false }))
+  expect(drive.requestDriveAccess).toHaveBeenCalledWith({ interactive:false })
   expect(state.connected).toBe(false)
   drive.requestDriveAccess.mockClear() // Observe only actions after the silent startup restore.
 })

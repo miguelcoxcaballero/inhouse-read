@@ -83,7 +83,7 @@ beforeEach(async () => {
   state.measureFileLength = vi.fn(async () => ({ wordCount:600, wordCountVersion:2,
     wordCountComplete:true, estimatedPageCount:2, lengthSource:'text' }))
   vi.stubGlobal('Blob', NativeBlob); vi.stubGlobal('File', NativeFile)
-  vi.stubGlobal('navigator', { userAgent:'InhouseReadApp/1.1.3', onLine:true })
+  vi.stubGlobal('navigator', { userAgent:'InhouseReadApp/1.1.3', language:'es-ES', onLine:true })
   vi.stubGlobal('alert', vi.fn())
   vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
