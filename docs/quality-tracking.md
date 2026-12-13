@@ -210,6 +210,8 @@ La compilación 1.9.13 repitió los seis avances con 37 lecturas del mismo color
 
 La verificación automática de la 1.9.13 agotó su plazo de propagación. Una vez servidos `main-B9sef61A.js` y `shelf-launch-cache-Cz5yRwOc.js`, la comprobación independiente abrió y cerró un PDF móvil y un EPUB de escritorio sin errores de página. [Trabajo de publicación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49137956977) · [Propagación de Pages](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49139327748).
 
+En las capturas públicas de 1.9.12 y 1.9.13 coincidieron todos los píxeles del PDF abierto y de los dos regresos a la estantería. En el EPUB abierto cambiaron 1348 de 1 152 000 píxeles, con diferencia media absoluta de 0,01455 sobre 255 entre canales RGB. Las capturas son de dos perfiles sintéticos de Chromium.
+
 ### Incidencia de marcadores y citas concurrentes en 1.9.12
 
 Dos almacenes IndexedDB independientes parten del mismo libro. Cada uno añade un marcador y una cita sin ver lo que hizo el otro. Tras sincronizar A → B → A con manifiestos Drive simulados, los dos almacenes terminan sin el marcador ni la cita de A. La prueba de entrega directa pone en cola el marcador de A mientras B añade otro y quita el original. Tras intercambiar sus capturas, ambos terminan con el marcador de B y pierden el de A, sin lecturas ni escrituras de Drive en esa fase. El registro compartido decide actualmente sobre la lista entera. La incidencia queda abierta hasta verificar una convergencia que conserve las altas concurrentes y respete la retirada explícita.
@@ -224,3 +226,9 @@ Antes de publicar en Pages, comprobar dos almacenes independientes con Drive sim
 [Medición de portadas 1.9.11](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49133744412/job/151148019898) con 1024 entradas. Claves SHA-256 idénticas. Referencia 99,5 / 73,5 / 77,8 / 67,6 / 57 ms y pico RSS 372404 KiB. Candidato 50,4 / 53,3 / 77,5 / 62,2 / 56,3 ms y pico 203932 KiB. Medianas 73,5 y 56,3 ms. No son mediciones de Android. La verificación pública de esa versión no obtuvo el recurso en 420 s y la siguiente versión ya estaba publicada al reintentar.
 
 El fallo de live-room-sync en 1.9.10 registró dos subidas de PDF con el mismo MD5 e identificadores diferentes en el Drive simulado. No fusionar por checksum, puede haber copias deliberadas. En 1.9.7 y 1.9.8 se reprodujeron los fallos de inercia y de giro a densidad alta. Se mantiene la investigación sin alterar aserciones.
+
+La 1.9.14 superó la comprobación de PDF y EPUB en Chromium sobre Pages. El navegador independiente también recibió `main-Bkpyfn4D.js` y `shelf-launch-cache-BT4HcOi3.js` y comprobó el PDF móvil sin errores de página. [Verificación pública](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49138697923/job/151165263774).
+
+## 1.9.15 · Densidad mínima de la vista previa
+
+Pasaron 106 pruebas unitarias dirigidas y los cinco recorridos de arranque en la compilación 1.9.15. Incluyen web a DPR 1, emulación del contenedor Android, web a DPR 3, cambio de iluminación y rechazo del PNG de baja densidad mientras WASM sigue retenido. En el arranque válido a DPR 3 volvió a mostrarse el mismo PNG de 1170 × 2349, con el primer acceso al nodo a 438,5 ms del reloj del navegador. Se comunicaron 390 × 783 píxeles CSS. El recorrido abre el libro tras entregar el control a la escena 3D. Prueba reproducible con `npx playwright test tests/e2e/shelf-launch.spec.mjs --workers=1 --retries=0`. Sin medición física de nitidez ni frecuencia de pantalla.
