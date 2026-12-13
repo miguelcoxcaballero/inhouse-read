@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.20 — Lectura compartida en directo
+
+Los dos lectores abiertos incorporan los marcadores y las citas que el otro dispositivo añade o retira. La conexión directa divide las bibliotecas grandes en mensajes y envía los cambios recientes primero. Las portadas editadas localmente se conservan hasta que Drive pueda guardarlas.
+
 ## 1.9.19 — Color de página desde la primera imagen
 
 Al abrir un libro, la cabecera y la pantalla de carga adoptan el color de papel elegido antes de mostrar los controles. Durante el arranque en frío aparece el contorno de las baldas hasta que esté lista la escena. El indicador estático respeta el movimiento reducido.
