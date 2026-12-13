@@ -27,6 +27,8 @@ if (root && records) {
       url = URL.createObjectURL(frame.image); image.src = url;
       await image.decode();
       if (ended || live() || launchState(books).text !== state.text) return finish();
+      const ratio = window.devicePixelRatio || 1;
+      if (image.naturalWidth < Math.ceil(frame.width * ratio) || image.naturalHeight < Math.ceil(frame.height * ratio)) return finish();
       Object.assign(image.style, { position:'fixed', pointerEvents:'none', left:`${frame.x}px`, top:`${frame.y}px`,
         width:`${frame.width}px`, height:`${frame.height}px`, zIndex:'1' });
       root.classList.add('has-launch-preview'); root.setAttribute('aria-busy', 'true'); document.body.append(image);

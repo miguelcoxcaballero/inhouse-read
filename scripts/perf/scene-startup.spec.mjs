@@ -8,6 +8,7 @@ const BOOKS = Number(process.env.PERF_BOOKS || 36);
 const THROTTLE = Number(process.env.PERF_THROTTLE || 4);
 const ROUNDS = Number(process.env.PERF_ROUNDS || 3);
 const TRACE_SHADER = process.env.PERF_TRACE_SHADER === '1';
+const TRACE_CANVAS = process.env.PERF_TRACE_CANVAS === '1';
 const PREFIX = 'perf:book:';
 test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, deviceScaleFactor:1 });
 
@@ -43,12 +44,48 @@ async function seed(page) {
 
 async function quiet(page) {
   const scene = page.locator('.ihr-bookshelf-scene');
-  await expect(scene).toHaveAttribute('data-animating', 'false', { timeout:240_000 });
-  await expect(scene).toHaveAttribute('data-book-quality-pending', '0', { timeout:240_000 });
+  try {
+    await expect(scene).toHaveAttribute('data-animating', 'false', { timeout:240_000 });
+    await expect(scene).toHaveAttribute('data-book-quality-pending', '0', { timeout:240_000 });
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      elapsedMs:performance.now(),
+      spines:document.querySelectorAll('.ihr-spine').length,
+      loading:Boolean(document.querySelector('.ihr-library-loading')),
+      scene:document.querySelector('.ihr-bookshelf-scene')?.dataset
+    })).catch(() => null);
+    await test.info().attach('startup-state',{body:JSON.stringify(state),contentType:'application/json'});
+    throw error;
+  }
 }
 
 test('scene startup cost', async ({ page }) => {
   const results = [];
+  if (TRACE_CANVAS) await page.addInitScript(() => {
+    const prototype = globalThis.CanvasRenderingContext2D?.prototype;
+    if (!prototype) return;
+    const drawImage = prototype.drawImage;
+    const categories = window.canvasCopyTrace = {};
+    const label = source => {
+      const kind = source?.constructor?.name ?? 'Unknown';
+      const classes = typeof source?.className === 'string' ? source.className.trim() : '';
+      return classes ? `${kind} ${classes}` : kind;
+    };
+    prototype.drawImage = function(source,...args) {
+      const start = performance.now();
+      try { return drawImage.call(this,source,...args); }
+      finally {
+        const ms = performance.now() - start;
+        const route = [label(source),label(this.canvas)].join(' → ');
+        const stats = categories[route] ??= {calls:0,totalMs:0,maxMs:0,sourcePixels:0,destinationPixels:0};
+        stats.calls++;
+        stats.totalMs += ms;
+        stats.maxMs = Math.max(stats.maxMs,ms);
+        stats.sourcePixels += (source.naturalWidth ?? source.width ?? 0) * (source.naturalHeight ?? source.height ?? 0);
+        stats.destinationPixels += this.canvas.width * this.canvas.height;
+      }
+    };
+  });
   if (TRACE_SHADER) await page.addInitScript(() => {
     const prototype = globalThis.WebGL2RenderingContext?.prototype;
     if (!prototype) return;
@@ -124,7 +161,8 @@ test('scene startup cost', async ({ page }) => {
     await session.send('Emulation.setCPUThrottlingRate', { rate:1 });
     if (process.env.PERF_OUT) await writeFile(`${process.env.PERF_OUT}.${round}.cpuprofile`, JSON.stringify(profile));
     const shaderTrace = TRACE_SHADER ? await page.evaluate(()=>window.shaderTrace) : undefined;
-    results.push({ round, firstFrameMs, quietMs, shaderQueries:shaderTrace?.queries, shaderTrace });
+    const canvasCopies = TRACE_CANVAS ? await page.evaluate(()=>window.canvasCopyTrace) : undefined;
+    results.push({ round, firstFrameMs, quietMs, shaderQueries:shaderTrace?.queries, shaderTrace, canvasCopies });
     console.log(`startup #${round}: first scene frame ${firstFrameMs} ms, quiet ${quietMs} ms`);
     await session.detach();
   }

@@ -72,10 +72,11 @@ async function liveFrame(page) {
  await expect.poll(()=>page.locator('.ihr-bookshelf-scene').getAttribute('data-render-count').then(Number).catch(()=>0),
   {timeout:FIRST_SHELF_TIMEOUT}).toBeGreaterThan(0);
 }
-for (const host of ['web', 'Android shell']) test(`${host}: warm launch paints the exact saved room before WASM, then hands over to the interactive scene`,async({page},info)=>{
- if (host === 'Android shell') {
+for (const host of ['web', 'Android shell', 'web at DPR 3']) test(`${host}: warm launch paints the exact saved room before WASM, then hands over to the interactive scene`,async({page},info)=>{
+ if (host === 'Android shell' || host === 'web at DPR 3') {
   const session = await page.context().newCDPSession(page);
-  await session.send('Emulation.setUserAgentOverride', { userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36 InhouseReadApp/1.0' });
+  if (host === 'Android shell') await session.send('Emulation.setUserAgentOverride', { userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36 InhouseReadApp/1.0' });
+  else await session.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:3,mobile:true});
  }
  test.setTimeout(180000);
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -101,9 +102,14 @@ for (const host of ['web', 'Android shell']) test(`${host}: warm launch paints t
   await page.reload({waitUntil:'domcontentloaded'});
   const preview=page.locator('.ihr-launch-preview');await expect(preview).toBeVisible();
   expect(await page.locator('.ihr-bookshelf-scene').count()).toBe(0);
-  const shown=await preview.evaluate(async node=>({ms:performance.now(),bytes:(await(await fetch(node.src)).blob()).size,
-    width:node.naturalWidth,height:node.naturalHeight,pointer:getComputedStyle(node).pointerEvents}));
+  const shown=await preview.evaluate(async node=>{
+   const rect=node.getBoundingClientRect();
+   return {ms:performance.now(),bytes:(await(await fetch(node.src)).blob()).size,
+    width:node.naturalWidth,height:node.naturalHeight,cssWidth:rect.width,cssHeight:rect.height,dpr:window.devicePixelRatio,pointer:getComputedStyle(node).pointerEvents};
+  });
   expect(shown.bytes).toBe(saved.size);expect(shown.pointer).toBe('none');
+  expect(shown.width).toBeGreaterThanOrEqual(Math.ceil(shown.cssWidth*shown.dpr));
+  expect(shown.height).toBeGreaterThanOrEqual(Math.ceil(shown.cssHeight*shown.dpr));
   await info.attach('launch-timing',{body:JSON.stringify(shown),contentType:'application/json'});
   console.log('LOCAL_LAUNCH',JSON.stringify(shown));
   await page.screenshot({path:info.outputPath('cached-launch.png')});
@@ -125,4 +131,51 @@ test('a changed light state rejects the old cached room while the engine is pend
  await page.route('**/assets/inhouse_read_shelf_bg-*.wasm',hold);
  try{await page.reload({waitUntil:'domcontentloaded'});await page.waitForTimeout(1000);await expect(page.locator('.ihr-launch-preview')).toHaveCount(0);release();await liveFrame(page);}
  finally{release();await page.unroute('**/assets/inhouse_read_shelf_bg-*.wasm',hold)}
+});
+
+test.describe('launch at native mobile density',()=>{
+ test.use({deviceScaleFactor:3});
+ test('does not present a cached PNG below the display density',async({page})=>{
+  test.setTimeout(180000);
+  await seedShelf(page);await page.reload();await liveFrame(page);
+  await expect(page.locator('.ihr-spine')).toHaveCount(6);
+  await expect.poll(()=>launchFrame(page)).not.toBeNull();
+  await page.waitForTimeout(4000);
+  await page.evaluate(async()=>{
+   const db=await new Promise((resolve,reject)=>{
+    const request=indexedDB.open('inhouse-read-launch',1);
+    request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+   });
+   try {
+    const small=document.createElement('canvas');small.width=390;small.height=844;
+    small.getContext('2d').fillRect(0,0,390,844);
+    const image=await new Promise(resolve=>small.toBlob(resolve,'image/png'));
+    await new Promise((resolve,reject)=>{
+     const tx=db.transaction('frame','readwrite'), store=tx.objectStore('frame');
+     const read=store.get('latest');
+     read.onsuccess=()=>store.put({...read.result,image},'latest');
+     tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+    });
+   } finally {db.close();}
+  });
+  await page.addInitScript(()=>{
+   const decode=HTMLImageElement.prototype.decode;
+   HTMLImageElement.prototype.decode=function(){
+    return decode.call(this).then(()=>{
+     if(this.classList.contains('ihr-launch-preview')) window.launchPreviewDecoded=true;
+    });
+   };
+  });
+  let release;
+  const held=new Promise(resolve=>release=resolve);
+  const hold=async route=>{await held;await route.continue()};
+  await page.route('**/assets/inhouse_read_shelf_bg-*.wasm',hold);
+  try{
+   await page.reload({waitUntil:'domcontentloaded'});
+   await expect.poll(()=>page.evaluate(()=>Boolean(window.launchPreviewDecoded))).toBe(true);
+   expect(await page.locator('.ihr-bookshelf-scene').count()).toBe(0);
+   await expect(page.locator('.ihr-launch-preview')).toHaveCount(0);
+   release();await liveFrame(page);
+  }finally{release();await page.unroute('**/assets/inhouse_read_shelf_bg-*.wasm',hold);}
+ });
 });

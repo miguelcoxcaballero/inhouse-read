@@ -188,6 +188,12 @@ En una recarga de la compilación 1.9.13, el observador registró el primer cuad
 
 En una repetición instrumentada, el navegador enlazó 29 programas antes de que la escena registrara su primer cuadro y utilizó 28. El único programa todavía sin uso era de tipo `RawShaderMaterial`. En este escenario, diferir los programas que se enlazan antes del primer cuadro y no se usan aún solo afectaría a uno.
 
+Con 1000 libros sintéticos en la misma compilación, Chromium con SwiftShader y CPU limitada 4× tardó 204 106 ms hasta el primer cuadro de la escena y 250 497 ms hasta que quedó quieta. Había compilaciones y suites de navegador concurrentes en el entorno. En el perfil muestreado, `drawImage` acumuló 30,4 s, la reflexión de programas 13,6 s y la decodificación de texto 12,9 s. Casi todo el tiempo de `drawImage` pasó por el envoltorio de capturas nativas, que también intercepta las copias 2D ordinarias. Hace falta separar esos orígenes antes de atribuir el coste a las transferencias WebGL. Este dato registra un caso de estrés y queda fuera de las comparaciones de latencia física.
+
+### Densidad de la vista previa de la estantería
+
+En un viewport móvil de 390 × 844 CSS px a DPR 3, una caché con la clave correcta y un PNG de 390 × 844 px aparecía en 1.9.13 mientras WASM seguía retenido. La prueba nueva espera a que se decodifique antes de comprobar el DOM. El navegador mostró un elemento de vista previa en la referencia y ninguno en el candidato. El candidato conserva los PNG válidos. El recorrido web a DPR 1 reutilizó exactamente los 228 206 bytes guardados y luego abrió el libro desde la estantería interactiva.
+
 ### Continuidad al pasar una página física de PDF
 
 En 1.9.12, con el corpus ilustrado de 500 páginas, los seis avances muestreados mostraron transparencia y blanco antes de que terminara el dibujo. El candidato conserva el lienzo y el texto anteriores montados hasta que los nuevos estén listos. Después libera los píxeles de la página anterior. La cancelación, el avance rápido y el cierre liberan el lienzo de destino descartado. El PDF en papel también evita reiniciar el mismo lienzo dos veces por eje.

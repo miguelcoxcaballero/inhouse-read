@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.15 — Vista previa a densidad de pantalla
+
+Al arrancar, la estantería comprueba los píxeles del PNG guardado antes de mostrarlo. Si la imagen tiene menos resolución de la que ocupa en la pantalla, espera a la escena 3D.
+
 ## 1.9.14 — Marcadores y citas concurrentes
 
 Los manifiestos de la biblioteca y la entrega directa conservan las altas de marcadores y citas de otros dispositivos. Cada elemento tiene su propia fecha de cambio. El lector conserva la lista que conocen las versiones anteriores y registra un borrado sin copiar el texto de la cita.
