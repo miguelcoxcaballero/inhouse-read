@@ -380,6 +380,10 @@ En [producción 1.9.23](https://github.com/miguelcoxcaballero/inhouse-read/actio
 
 ## En preparación · Trabajo diferido en la estantería
 
+### Aplicación parcial de mensajes directos
+
+En dos bases IndexedDB independientes con 160 libros, aplicar el mensaje de un solo libro consultaba 162 veces las retiradas. El prototipo consultó dos veces. El segundo mensaje actualizó su propio libro y los dos avances sobrevivieron a la copia de Drive simulada. Repetir un mensaje de progreso ya aplicado conservó una sola notificación de cambio para la estantería.
+
 ### Registro del servicio sin conexión
 
 Con Chromium, 36 libros y una demora controlada de 15 s solo en el módulo WASM de la estantería, la referencia pidió registrar el servicio sin conexión a los 10 459 ms, sin cuadros 3D. Su primer cuadro se observó a los 22 845 ms. El candidato inicial también se adelantó, a los 17 619 ms, porque el contenedor todavía no tenía un ancho medido. El candidato corregido registró el servicio a los 27 300,6 ms, 35,5 ms después de su primer cuadro y con la estantería a 390 px de ancho. Los tiempos dependen de la carga del equipo. La prueba intercepta el registro sin iniciar las descargas, por lo que demuestra el orden de arranque. El manifiesto de referencia contiene 115 recursos y 39 720 561 bytes.
@@ -387,3 +391,7 @@ Con Chromium, 36 libros y una demora controlada de 15 s solo en el módulo WASM 
 Reproducir con `PERF_SPEC=startup PERF_ROUNDS=1 PERF_BOOKS=36 PERF_THROTTLE=1 PERF_TRACE_SHADER=1 PERF_TRACE_OFFLINE_REGISTRATION=1 PERF_SHELF_MODULE_DELAY=15000 PERF_OUT=/tmp/read-offline-registration.json npx playwright test -c scripts/perf/scene-frame.config.mjs`, indicando en `PERF_DIST` el build correspondiente. Se conserva la salida de arranque alternativa para una estantería 2D montada. Falta medir latencia y energía durante la instalación real del servicio.
 
 El observador del primer cuadro sustituye la consulta recurrente de 100 ms. En JSDOM con reloj fijo, la referencia ejecutó 30 consultas hasta un cuadro inyectado a 3000 ms. El candidato recibió el cuadro a esos mismos 3000 ms sin ejecutar su único temporizador. Sin WebGL, la referencia ejecutó 81 consultas y terminó a 8100 ms con el muestreo de 100 ms. El candidato ejecutó un solo temporizador a 8000 ms. `npx vitest run tests/unit/idle-startup.test.js tests/unit/offline-shell.test.js` cubre el arranque JS, la política adoptada por Rust y el descarte de una página. Sin medición de julios o despertares físicos.
+
+### Comprobación de conexiones en directo
+
+Dos versiones del WASM, ejecutadas con un reloj simulado durante un minuto, comprobaron una conexión activa 31 y 16 veces. Los mensajes de comprobación bajaron de 31 a cero con tráfico activo y de 31 a 15 cuando el otro lector estaba conectado y en reposo. En el ensayo sin respuesta, la detección pasó de 14 000 a 12 001 ms. Pasaron 82 pruebas de protocolo y almacenamiento directo. Reproducir con `node scripts/perf/measure-room-health.mjs RUTA_BASE RUTA_CANDIDATA`. Falta comparar la energía medida en un móvil.
