@@ -183,6 +183,30 @@
   touch-action: pan-y;
 }
 
+/* A static outline while the scene is coming in. The empty root's
+   containing block is the home screen. Do not change shelf geometry. */
+#bookshelf-root:empty:not(.has-launch-preview)::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 24px 0 0;
+  width: min(100% - 32px, 860px);
+  margin-inline: auto;
+}
+#bookshelf-root:empty:not(.has-launch-preview)::before,
+#bookshelf-root:not(.has-launch-preview) canvas.ihr-bookshelf-scene:not([data-render-count]) {
+  --ihr-loading-rail: color-mix(in srgb, currentColor 9%, transparent);
+  background:
+    linear-gradient(var(--ihr-loading-rail),var(--ihr-loading-rail)) left / 8px 100% no-repeat,
+    linear-gradient(var(--ihr-loading-rail),var(--ihr-loading-rail)) right / 8px 100% no-repeat,
+    repeating-linear-gradient(to bottom,var(--ihr-loading-rail) 0 12px, transparent 12px var(--ihr-loading-row-height,320px)),
+    color-mix(in srgb, currentColor 4%, transparent);
+}
+@media (max-width:599px) {
+  #bookshelf-root:empty:not(.has-launch-preview)::before { top:0; width:100%; }
+  #bookshelf-root { --ihr-loading-row-height:220px; }
+}
+
 .ihr-shelf-stage { position:relative; isolation:isolate; }
 /* Los textos accesibles y las superficies SVG sirven para coger objetos,
    nunca para la selección nativa que interrumpe el toque largo en móvil. */

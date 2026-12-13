@@ -8,7 +8,7 @@ test.use({ serviceWorkers:'block' })
 
 test('keeps audiobook and reader tools unavailable while the real ebook engine loads', async ({ page }) => {
   await page.setViewportSize({ width:390, height:844 })
-  await page.emulateMedia({ reducedMotion:'reduce' })
+  await page.emulateMedia({ reducedMotion:'reduce', colorScheme:'dark' })
   let releaseEngine, requested
   const requestSeen = new Promise(resolve => { requested = resolve })
   const engineGate = new Promise(resolve => { releaseEngine = resolve })
@@ -23,6 +23,9 @@ test('keeps audiobook and reader tools unavailable while the real ebook engine l
     // stay for assistive technology (a status that still reads "Abriendo el libro…"), unpainted.
     const loading = page.locator('#reader-loading')
     await expect(loading).toBeVisible()
+    for (const selector of ['.app-header','#reader-screen','#reader-viewport']) {
+      await expect(page.locator(selector)).toHaveCSS('background-color','rgb(25, 28, 26)')
+    }
     await expect(loading).toHaveRole('status')
     await expect(loading).toHaveText('Abriendo el libro…')
     await expect(loading.locator('.visually-hidden')).toHaveText('Abriendo el libro…')
@@ -39,6 +42,7 @@ test('keeps audiobook and reader tools unavailable while the real ebook engine l
   } finally { releaseEngine() }
   await expect(page.locator('#reader-toolbar')).toBeVisible({ timeout:30_000 })
   await expect(page.locator('#reader-loading')).toBeHidden()
+  await expect(page.locator('#reader-screen')).toHaveCSS('background-color','rgb(25, 28, 26)')
   await expect(page.locator('#reader-top-title')).not.toHaveAttribute('aria-busy', 'true')
   await expect(page.locator('#reader-top-title')).toHaveText('The Reading Room')
   expect(await page.locator('#reader-top-title').evaluate(node => getComputedStyle(node).webkitTextFillColor)).not.toBe('rgba(0, 0, 0, 0)')

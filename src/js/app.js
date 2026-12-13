@@ -28,6 +28,7 @@ import { initAndroidFileImports } from './android-file-import.js'
 import { createNativeImportShelfGate } from './native-import-shelf-gate.js'
 import { initReadingDisplay } from './reading-display.js'
 import { normalizeBookAuthor, normalizeBookTitle } from './book-title.js'
+import { READING_THEMES } from './readers/reading-palette.js'
 import { createLazyReaderExperience } from './readers/reader-experience-lazy.js'
 import { rememberLaunchFrames } from './shelf-launch-cache.js'
 import { idleWork, shelfWorkReady, setShelfWorkActive } from './idle-startup.js'
@@ -221,7 +222,27 @@ function setAppTheme(source) {
   })
 }
 els.themeToggle.addEventListener('click', () => setAppTheme('toggle'))
-function showScreen(name) { return withShell(shell => shell.app_show_screen(shellHost, name)) }
+// The engine can take several frames to arrive. Apply the same palette the
+// reader view will own before exposing the loading skeleton or the header.
+function primeReaderPaper() {
+  const screen = els.readerScreen
+  const name = readingExperience.preferences.theme
+  const theme = READING_THEMES[name] || READING_THEMES.paper
+  for (const surface of [screen, screen.parentElement]) {
+    surface.style.setProperty('--reading-paper', theme.background)
+    surface.style.setProperty('--reading-ink', theme.color)
+  }
+  for (const surface of [screen, document.querySelector('.app-header')]) {
+    surface.style.colorScheme = theme.scheme
+    surface.dataset.readingTheme = name
+  }
+}
+function showScreen(name) {
+  return withShell(shell => {
+    if (name === 'reader') primeReaderPaper()
+    return shell.app_show_screen(shellHost, name)
+  })
+}
 
 // A count finished while the page was hidden; a page that is leaving for good withdraws its callbacks
 // (rust-ui/src/app_controller.rs).

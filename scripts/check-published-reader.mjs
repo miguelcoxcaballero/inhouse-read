@@ -104,6 +104,43 @@ async function preview(browser, format, shots, recording) {
   } finally { await page.close() }
 }
 
+// Observe DOM submission separately from actual recorded pixels. The
+// PerformanceObserver is scoped to the synthetic profile's cold start.
+function observeLaunch() {
+  if (window !== window.top) return
+  const metrics = {}
+  let observer, tasks
+  const durations = []
+  if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+    tasks = new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) durations.push(entry.duration)
+    })
+    tasks.observe({type:'longtask',buffered:true})
+  }
+  observer = new MutationObserver(() => {
+    const scene = document.querySelector('#bookshelf-root canvas.ihr-bookshelf-scene')
+    if (!scene) return
+    metrics.canvas ??= Math.round(performance.now())
+    if (Number(scene.dataset.renderCount) > 0) {
+      metrics.submitted = Math.round(performance.now())
+      observer.disconnect()
+    }
+  })
+  observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['data-render-count']})
+  window.launchReport = () => {
+    observer.disconnect()
+    if (tasks) {
+      for (const entry of tasks.takeRecords()) durations.push(entry.duration)
+      tasks.disconnect()
+      metrics.taskCount = durations.length
+      metrics.longestMs = Math.max(0,...durations)
+      metrics.blockingMs = durations.reduce((sum,ms)=>sum+Math.max(0,ms-50),0)
+    }
+    metrics.contentPaint = performance.getEntriesByName('first-contentful-paint')[0]?.startTime
+    return metrics
+  }
+}
+
 async function check(browser, format, width, height, colorScheme) {
   const context = await browser.newContext({
     viewport: {width, height}, isMobile: width < 600, hasTouch: width < 600,
@@ -118,12 +155,15 @@ async function check(browser, format, width, height, colorScheme) {
     shots.set(name, bytes)
   }
   try {
+    await page.addInitScript(observeLaunch)
     const response = await page.goto(site, {waitUntil:'domcontentloaded'})
     expect(response?.status()).toBe(200)
     const shelf = page.locator('.ihr-bookshelf-scene')
     await expect(shelf).toBeVisible({timeout:60000})
     await expect(page.locator('#app-version')).toHaveText('Inhouse Read · v' + version)
     await capture('home')
+    const launch = await page.evaluate(() => window.launchReport())
+    console.log(JSON.stringify({format,launch}))
     const file = format === 'pdf' ? 'tiny.pdf' : 'reading-journey.epub'
     await page.evaluate(() => {
       const picker = document.querySelector('#file-picker')

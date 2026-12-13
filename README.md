@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.19 — Color de página desde la primera imagen
+
+Al abrir un libro, la cabecera y la pantalla de carga adoptan el color de papel elegido antes de mostrar los controles. Durante el arranque en frío aparece el contorno de las baldas hasta que esté lista la escena. El indicador estático respeta el movimiento reducido.
+
 ## 1.9.18 — Guardado y densidad de la sala 3D
 
 Al guardar o compartir una sala, la estantería resuelve una sola vez la identidad de cada libro. Las pantallas táctiles anchas conservan la densidad de pantalla cuando el trackpad es el puntero principal.
