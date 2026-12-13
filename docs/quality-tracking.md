@@ -363,6 +363,8 @@ Las capturas de la 1.9.20 y del prototipo posterior, ambas de 1170 × 2532 y con
 
 El trazado siguiente localizó el primer fallo al superar el margen de 64 píxeles CSS. Después de cuatro muestras compuestas, las 33 siguientes redibujaban la sala. El cálculo de luces de la nueva vista impedía conservar ese primer cuadro como mosaico aunque las luces ya se hubieran actualizado al pintar. Ahora se conserva el mosaico completo cuando el resto de la sala está quieta.
 
-En Chromium con dos lámparas encendidas, el prototipo anterior hizo 13 repintados y 3 composiciones en 16 muestras táctiles de un mismo recorrido. El ensayo conserva el umbral original de hasta cinco repintados, al menos diez composiciones y cero copias GPU en el gesto. El candidato pasó esas aserciones y mantuvo DPR ≥3 en cada muestra. El recorrido comprueba también que las dos exportaciones 2D mantienen píxeles opacos.
+En Chromium con dos lámparas encendidas, el prototipo anterior hizo 13 repintados y 3 composiciones en 16 muestras táctiles de un mismo recorrido. El ensayo conserva el umbral original de hasta cinco repintados, al menos diez composiciones y cero copias GPU en el gesto. El build 1.9.24 registró 3 repintados, 13 composiciones y cero copias en ese mismo recorrido. Las 16 muestras mantuvieron DPR ≥3. Las dos exportaciones 2D conservaron píxeles opacos.
 
 El despliegue de Pages de 1.9.22 terminó 15 min y 2 s después del inicio de su verificador. El plazo de propagación queda en 20 min para dar margen a la publicación. El aviso de los 180 s y las comprobaciones sobre la versión esperada se mantienen. [Despliegue de Pages](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49153563164).
+
+La 1.9.22 se verificó en el dominio de producción con `main-r1rAS1Ey.js` y `shelf-launch-cache-DRt_abRf.js`. PDF en móvil y EPUB en escritorio abrieron y cerraron sin errores de página.
