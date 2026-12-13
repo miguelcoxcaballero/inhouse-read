@@ -390,7 +390,7 @@ En [producción 1.9.23](https://github.com/miguelcoxcaballero/inhouse-read/actio
 
 La ejecución independiente de la 1.9.23 cargó `main-Cn14_22I.js` y `shelf-launch-cache-lKb1f8ZE.js` y comprobó el PDF móvil y el EPUB de escritorio sin errores de página. [Propagación](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49155484125).
 
-## En preparación · Trabajo diferido en la estantería
+## 1.9.26 · Trabajo diferido y sincronización incremental
 
 ### Aplicación parcial de mensajes directos
 
@@ -408,4 +408,6 @@ El observador del primer cuadro sustituye la consulta recurrente de 100 ms. En J
 
 Dos versiones del WASM, ejecutadas con un reloj simulado durante un minuto, comprobaron una conexión activa 31 y 16 veces. Los mensajes de comprobación bajaron de 31 a cero con tráfico activo y de 31 a 15 cuando el otro lector estaba conectado y en reposo. En el ensayo sin respuesta, la detección pasó de 14 000 a 12 001 ms. Pasaron 82 pruebas de protocolo y almacenamiento directo. Reproducir con `node scripts/perf/measure-room-health.mjs RUTA_BASE RUTA_CANDIDATA`. Falta comparar la energía medida en un móvil.
 
-La compilación integrada pasó 185 pruebas unitarias, incluidos los 70 escenarios diferenciales. Pasaron cuatro recorridos de Chromium. Una vista móvil y otra de escritorio compartieron el movimiento, colocación, color y avance, recuperaron el enlace tras cerrarlo y conservaron el avance de los libros abiertos. El mensaje de movimiento observado llegó en 1 ms dentro del mismo equipo y el cambio visible del arrastre tardó 4 573 ms de reloj de pared con GPU por software. El avance y las citas se verificaron con Drive simulado. Los recorridos sin conexión borraron la caché HTTP, reabrieron un PDF y un EPUB mediante el servicio sin conexión y conservaron sus SHA-256, sin copias en Drive ni errores de página.
+La primera compilación integrada pasó 185 pruebas unitarias, incluidos los 70 escenarios diferenciales, y cuatro recorridos de Chromium. Una vista móvil y otra de escritorio compartieron el movimiento, colocación, color y avance, recuperaron el enlace tras cerrarlo y conservaron el avance de los libros abiertos. El mensaje de movimiento observado llegó en 1 ms dentro del mismo equipo y el cambio visible del arrastre tardó 4 573 ms de reloj de pared con GPU por software. El avance y las citas se verificaron con Drive simulado. Los recorridos sin conexión borraron la caché HTTP, reabrieron un PDF y un EPUB mediante el servicio sin conexión y conservaron sus SHA-256, sin copias en Drive ni errores de página.
+
+La candidata versionada reconstruyó los módulos WASM de interfaz, estantería y voz y pasó 146 unitarias dirigidas. La suite contiene los 70 escenarios diferenciales y verifica la cola de audio de Android, el arranque y el servicio sin conexión. Pasaron también cuatro recorridos que importaron y reabrieron sin red MOBI, AZW3, FB2 y CBZ. Chromium dibujó texto o la imagen de la primera página y conservó el SHA-256 de cada original. Las muestras MOBI y AZW3 proceden del EPUB de prueba convertido con Calibre 9.20.0. Pandoc generó el FB2 y el CBZ contiene dos imágenes geométricas de prueba. Reproducir con `npx playwright test tests/e2e/additional-book-formats.spec.mjs --workers=1`.
