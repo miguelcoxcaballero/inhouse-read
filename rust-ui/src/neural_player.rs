@@ -151,6 +151,17 @@ pub fn gapless_stop_all(p:JsValue)->R<()>{
  for entry in js_sys::try_iter(&units)?.ok_or_else(||JsValue::from(js_sys::TypeError::new("units is not iterable")))?{drop_unit(&p,&arr(&entry?).get(1))?;}
  method(&units,"clear",&[])?;set(&p,"nextTime",&n(0.0))?;set(&p,"scheduled",&JsValue::FALSE)
 }
+// The last retained fragment may already have finished and left the map.
+// Cancelled audio must neither delay the next source nor count as buffered.
+// Keep 'scheduled' intact so an exhausted queue still reports drained().
+fn update_queue_end(p:&JsValue,units:&JsValue)->R<()>{
+ let values=method(units,"values",&[])?;
+ let mut latest=0.0;
+ for entry in js_sys::try_iter(&values)?.ok_or_else(||error("units is not iterable"))?{
+  latest=jmax(latest,num(&read(&entry?,"end")?));
+ }
+ set(p,"nextTime",&n(latest))
+}
 /// Drops the units after `unit` (the reader changed what comes next) and makes the queue end where `unit` ends.
 #[wasm_bindgen]
 pub fn player_truncate_after(p:JsValue,unit:JsValue)->R<()>{
@@ -159,12 +170,7 @@ pub fn player_truncate_after(p:JsValue,unit:JsValue)->R<()>{
   let pair=arr(&entry);let number=pair.get(0);
   if num(&number)>num(&unit){drop_unit(&p,&pair.get(1))?;method(&units,"delete",&[&number])?;}
  }
- let ends=Array::from(&method(&units,"values",&[])?);
- if ends.length()>0{
-  let mut latest=num(&read(&ends.get(0),"end")?);
-  for i in 1..ends.length(){latest=jmax(latest,num(&read(&ends.get(i),"end")?));}
-  set(&p,"nextTime",&n(latest))?;
- }
+ update_queue_end(&p,&units)?;
  Ok(())
 }
 /// Is it safe to start talking now? `ready` are the durations (s) of the chunks in hand, `pending` the predicted durations of
@@ -316,12 +322,7 @@ pub fn native_truncate_after(p:JsValue,id:JsValue,audio:JsValue)->R<()>{
  for entry in Array::from(&units).iter(){let number=arr(&entry).get(0);if num(&number)>num(&id){method(&units,"delete",&[&number])?;}}
  let wires=read(&p,"wires")?;
  for entry in Array::from(&wires).iter(){let pair=arr(&entry);if num(&read(&pair.get(1),"id")?)>num(&id){method(&wires,"delete",&[&pair.get(0)])?;}}
- let ends=Array::from(&method(&units,"values",&[])?);
- if ends.length()>0{
-  let mut latest=num(&read(&ends.get(0),"end")?);
-  for i in 1..ends.length(){latest=jmax(latest,num(&read(&ends.get(i),"end")?));}
-  set(&p,"nextTime",&n(latest))?;
- }
+ update_queue_end(&p,&units)?;
  let state=native_state(&audio)?;
  if t(&state)&&read(&state,"session")?==read(&p,"session")?&&!absent(&last){
   method(&read(&state,"bridge")?,"truncateAfter",&[&read(&state,"session")?,&read(&p,"epoch")?,&last])?;

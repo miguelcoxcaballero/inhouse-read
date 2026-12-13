@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.22 — Reanudación de voz tras cambiar la cola
+
+Cuando la última frase conservada ya ha terminado, el texto nuevo puede empezar sin esperar a que transcurra la duración del audio cancelado. El reproductor de Android también descuenta ese audio al calcular cuánto queda preparado.
+
 ## 1.9.21 — Giro de estantería en equipos lentos
 
 Si la estantería tarda al menos un cuarto de segundo en dibujar cada imagen durante tres fotogramas consecutivos, el giro avanza más en cada paso. Conserva la posición de desplazamiento al volver a la vista frontal.

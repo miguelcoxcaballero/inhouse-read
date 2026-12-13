@@ -106,6 +106,29 @@ describe('natural Android Float32 PCM sink', () => {
     event('start',2,{session:previous}); expect(t.start).not.toHaveBeenCalled()
     event('start',2); expect(t.start).toHaveBeenCalledWith(2)
   })
+  it('forgets cancelled PCM time after the last retained receipt, even with page marks', () => {
+    const t = setup()
+    t.player.schedule(1, pcm, 22050, {last:true, marks:[{sample:11025, offset:17}]})
+    t.player.schedule(2, pcm, 22050, {last:true})
+    const [first, final, removed] = t.bridge.enqueue.mock.calls.map(args => args[2])
+    t.clock = {session:nativeAudio().session, epoch:t.player.epoch, playedSeconds:1}
+    for (const wire of [first, final]) {
+      event('start', wire)
+      event('done', wire)
+    }
+    expect(t.end).toHaveBeenCalledExactlyOnceWith(1)
+    expect(t.player.buffered()).toBe(1)
+    t.player.truncateAfter(1)
+    expect(t.bridge.truncateAfter).toHaveBeenCalledWith(t.clock.session, t.clock.epoch, final)
+    expect(t.player.buffered()).toBe(0)
+    expect(t.player.drained()).toBe(true)
+    expect(t.player.schedule(3, pcm, 22050, {last:true})).toBe(1)
+    event('start', removed)
+    event('done', removed)
+    expect(t.player.buffered()).toBe(1)
+    expect(t.end).toHaveBeenCalledTimes(1)
+    expect(t.start).toHaveBeenCalledTimes(1)
+  })
   it('truncates queued lookahead without cancelling the audible unit', () => {
     const t=setup(); t.player.schedule(1,pcm,22050,{last:true}); t.player.schedule(2,pcm,22050,{last:true})
     event('start',1); t.player.truncateAfter(1)

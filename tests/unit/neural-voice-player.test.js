@@ -116,6 +116,21 @@ describe('GaplessPlayer', () => {
     expect(ends.map(e => e[0])).toEqual([1, 4])
   })
 
+  it('replaces lookahead immediately when the retained fragment has already ended', () => {
+    player.schedule(1, pcm(1), 22050, { last: true })
+    player.schedule(2, pcm(4), 22050, { last: true })
+    advance(ctx, 1.1)
+    expect(ends.map(([id]) => id)).toEqual([1])
+    expect(player.buffered()).toBeGreaterThan(3)
+    player.truncateAfter(1)
+    expect(player.buffered()).toBe(0)
+    expect(player.drained()).toBe(true)
+    expect(ctx.sources[1].stopped).toBe(true)
+    expect(player.schedule(3, pcm(1), 22050, { last: true })).toBeCloseTo(ctx.currentTime + 0.03, 5)
+    advance(ctx, 5)
+    expect(ends.map(([id]) => id)).toEqual([1, 3])
+  })
+
   it('keeps waiting while the context is suspended (the audio clock decides, not the timer)', () => {
     player.schedule(1, pcm(1), 22050, { last: true })
     ctx.state = 'suspended'
