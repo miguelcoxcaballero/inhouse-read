@@ -75,3 +75,27 @@ test('the ten-profile voice catalog keeps its close trigger reachable on a phone
   await expect(catalog.locator('.select-menu__panel')).toBeHidden()
   await expect(page.getByRole('button',{ name:'Reproducir', exact:true })).toBeVisible()
 })
+
+test('starts the requested PDF decoder while the control module is still pending', async ({page}) => {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const decoders = []
+  let controlsHeld = false
+  await page.route('**/assets/reader-experience-*.js', async route => {
+    controlsHeld = true
+    await gate
+    await route.continue()
+  })
+  page.on('request', request => {
+    if (/\/assets\/pdf-reader-[\w-]+\.js$/.test(request.url())) decoders.push(request.url())
+  })
+  await page.goto('./')
+  try {
+    expect(decoders).toHaveLength(0)
+    await page.locator('#file-picker').setInputFiles('tests/e2e/fixtures/tiny.pdf')
+    await expect.poll(() => controlsHeld && decoders.length === 1).toBe(true)
+    await expect(page.locator('.pdf-page-canvas')).toHaveCount(0)
+  } finally { release() }
+  await expect(page.locator('.pdf-page-canvas')).toBeVisible()
+  expect(decoders).toHaveLength(1)
+})

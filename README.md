@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.31 — Apertura en paralelo de PDF
+
+Al elegir un PDF en el selector o recibirlo desde Android, el lector puede descargar el motor PDF mientras se preparan los controles. La comprobación de los primeros bytes del libro sigue decidiendo qué lector se usará.
+
 ## 1.9.30 — Comprobaciones de portadas e importación
 
 Antes de publicar se comprueba que la apertura, el cierre y el reemplazo de un libro mantienen la portada y los datos de la sesión correcta.

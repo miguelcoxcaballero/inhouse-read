@@ -368,7 +368,19 @@ function pickLocalFile() {
 
 els.addLocalBtn.addEventListener('click', pickLocalFile)
 els.addDriveBtn.addEventListener('click', () => withShell(shell => shell.app_open_drive_modal(shellHost)))
-els.filePicker.addEventListener('change', () => withShell(shell => shell.app_file_picked(shellHost)))
+// Fetch the decoder alongside reader controls on explicit PDF imports.
+// This hint never decides the actual format. ReaderController still inspects
+// the bytes and owns the foreground error path.
+function warmSelectedPdf(file) {
+  const mime = file?.type || file?.mimeType
+  if (/\.pdf$/i.test(file?.name || '') && (!mime || mime === 'application/pdf')) {
+    void import('./readers/pdf-reader.js').catch(() => {})
+  }
+}
+els.filePicker.addEventListener('change', () => {
+  warmSelectedPdf(els.filePicker.files?.[0])
+  return withShell(shell => shell.app_file_picked(shellHost))
+})
 
 // ---- Apertura y lectura ----
 
@@ -559,7 +571,10 @@ stopAndroidImports = initAndroidFileImports({
   onError: error => alert(`No se pudo importar el libro: ${error.message}`)
 })
 // Register the importer against the first shelf frame before warming the reader.
-warmPendingAndroidReader(() => readingExperience.prefetch())
+warmPendingAndroidReader(file => {
+  warmSelectedPdf(file)
+  return readingExperience.prefetch()
+})
 if (hasDriveSession() || isAndroidShell()) {
   syncLibraryToDrive({ silent: true }).catch(error => setDriveSyncStatus(`No se pudo sincronizar: ${error.message}`))
 }
