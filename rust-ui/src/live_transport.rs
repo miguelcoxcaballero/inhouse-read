@@ -396,11 +396,23 @@ pub fn live_transport_pump(peer:JsValue)->R<()>{
 }
 #[wasm_bindgen]
 pub fn live_transport_health(s:JsValue,p:JsValue,host:JsValue)->R<()>{
+    const STALE_MS:f64=12000.0;
+    const RECENT_TRAFFIC_MS:f64=3000.0;
     if !valid_peer(&host,&s,&p)?||!truthy(&read(&p,"open")?){return Ok(());}
     let interactive=read(&p,"interactive")?;
-    if num(&clock(&host)?) - num(&read(&p,"lastReceived")?)>12000.0 || (!open(&interactive)?&&num(&clock(&host)?) - num(&read(&p,"healthAt")?)>12000.0){failed(&host,&s,&read(&p,"id")?)?;return Ok(());}
-    if open(&interactive)?{let ping=cloud_host::stringify(&object(&[("t","ping".into()),("at",now(&host)?)])?)?.unwrap_or_default();let _=method(&interactive,"send",&[&ping.into()]);}
-    arm(&host,&s,2000.0,"health",&p)?;Ok(())
+    let interactive_open=open(&interactive)?;
+    let at=num(&clock(&host)?);
+    let silent=at-num(&read(&p,"lastReceived")?);
+    let unavailable=if interactive_open{0.0}else{at-num(&read(&p,"healthAt")?)};
+    let age=silent.max(unavailable);
+    if age>STALE_MS{failed(&host,&s,&read(&p,"id")?)?;return Ok(());}
+    // Recent real traffic proves the connection can still deliver data.
+    if interactive_open&&silent>=RECENT_TRAFFIC_MS{
+        let ping=cloud_host::stringify(&object(&[("t","ping".into()),("at",now(&host)?)])?)?.unwrap_or_default();
+        let _=method(&interactive,"send",&[&ping.into()]);
+    }
+    let interval:f64=if interactive_open{4000.0}else{2000.0};
+    arm(&host,&s,interval.min(STALE_MS+1.0-age),"health",&p)?;Ok(())
 }
 #[wasm_bindgen]
 pub fn live_transport_bind_channel(p:JsValue,c:JsValue)->R<String>{

@@ -52,7 +52,7 @@ describe('Rust RTC channel policy',()=>{
     const room=p.channel=channel('inhouse-read-room-v1');
     s.native.checkpointParts.mockReturnValue(['first','second']);
     rust.live_transport_channel_event(s,p,room,'room','open',host);
-    expect(s.native.connected).toHaveBeenCalledWith('remote');expect(host.arm).toHaveBeenCalledWith(s,2000,'health',p);
+    expect(s.native.connected).toHaveBeenCalledWith('remote');expect(host.arm).toHaveBeenCalledWith(s,4000,'health',p);
     expect(p.stream.queueCheckpoint).toHaveBeenCalledExactlyOnceWith([encode('first'),encode('second')]);
     s.peers.delete('remote');rust.live_transport_channel_event(s,p,room,'room','close',host);expect(host.failed).not.toHaveBeenCalled();
   });
@@ -71,9 +71,25 @@ describe('Rust RTC channel policy',()=>{
   it('keeps a healthy connection at 12 seconds and fails stale or missing interactive channels after it',()=>{
     const{s,p,host}=fixture();p.interactive=channel();host.clock=()=>12000;
     rust.live_transport_health(s,p,host);expect(host.failed).not.toHaveBeenCalled();expect(p.interactive.send).toHaveBeenCalledWith('{"t":"ping","at":1000}');
+    expect(host.arm).toHaveBeenLastCalledWith(s,1,'health',p);
     host.clock=()=>12001;rust.live_transport_health(s,p,host);expect(host.failed).toHaveBeenCalledWith(s,'remote');
     host.failed.mockClear();p.lastReceived=12001;p.interactive.readyState='connecting';rust.live_transport_health(s,p,host);
     expect(host.failed).toHaveBeenCalledWith(s,'remote');
+  });
+  it.each([['active',0],['idle',15]])('limits health traffic over a minute for a peer that is %s', (mode, expectedPings)=>{
+    const{s,p,host}=fixture(),c=p.interactive=channel();
+    let time=0;
+    host.clock=()=>time;
+    const markReceived=()=>rust.live_transport_interactive_message(s,p,c,'{"t":"pong"}',host);
+    c.send.mockImplementation(markReceived);
+    for(let ticks=0;time<=60_000&&ticks<100;ticks++){
+      if(mode==='active')rust.live_transport_interactive_message(s,p,c,'{"t":"room-motion"}',host);
+      rust.live_transport_health(s,p,host);
+      time+=host.arm.mock.calls.at(-1)[1];
+    }
+    expect(host.failed).not.toHaveBeenCalled();
+    expect(host.arm).toHaveBeenCalledTimes(16);
+    expect(c.send).toHaveBeenCalledTimes(expectedPings);
   });
   it('does not roll back snapshot state or fail a disposed peer after late application rejection',async()=>{
     const{s,p,host}=fixture();let reject;
