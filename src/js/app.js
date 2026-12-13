@@ -214,7 +214,13 @@ const shellHost = {
   get driveActions() { return driveActionsHost },
   openFileContent: (file, options) => bookDataModule().app_open_file_content(fileContentHost, file, options)
 }
-els.themeToggle.addEventListener('click', () => withShell(shell => shell.app_set_theme(shellHost, 'toggle')))
+function setAppTheme(source) {
+  return withShell(shell => {
+    shell.app_set_theme(shellHost, source)
+    readingExperience.reloadPreferences()
+  })
+}
+els.themeToggle.addEventListener('click', () => setAppTheme('toggle'))
 function showScreen(name) { return withShell(shell => shell.app_show_screen(shellHost, name)) }
 
 // A count finished while the page was hidden; a page that is leaving for good withdraws its callbacks
@@ -446,7 +452,7 @@ function reportDriveConnectionError(error) {
   return withBookDataModule(module => module.app_drive_report_error(driveActionsHost, error))
 }
 
-els.driveThemeToggle.addEventListener('change', () => withShell(shell => shell.app_set_theme(shellHost, 'switch')))
+els.driveThemeToggle.addEventListener('change', () => setAppTheme('switch'))
 
 function closeProfileMenu() {
   profileView.closeMenu()

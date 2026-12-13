@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.9 — Papel nocturno al abrir desde el modo oscuro
+
+Si todavía no has elegido un color de página, el lector usa papel nocturno con la aplicación en modo oscuro. Si ya tienes un tema de lectura, se conserva. El color inicial se calcula sin guardar ni sincronizar una preferencia nueva.
+
 ## 1.9.8 — Continuidad de la lectura en voz alta
 
 Si llega dos veces el aviso de fin del mismo fragmento mientras el lector prepara otra página, la voz solo solicita un avance. Los eventos tardíos del fragmento terminado ya no cambian el resaltado ni interrumpen la lectura.

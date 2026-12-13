@@ -46,7 +46,7 @@ jobs:
           echo "Artefacto de producción: $(find dist -type f | wc -l) archivos, $(du -sh dist | cut -f1)"
 
       - name: Verify Android imports and voice event ordering
-        run: npx vitest run tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js
+        run: npx vitest run tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js tests/unit/reader-lazy-policy-wasm.test.js tests/unit/reader-experience.test.js
 
       - name: Verify the compiled reader closes and reopens at the saved page
         run: |

@@ -1,4 +1,4 @@
-import { normalizeReadingPreferences } from './reading-preferences.js'
+import { sessionPreferences } from './session-preferences.js'
 import { reloadOnceAfterChunkFailure } from '../chunk-recovery.js'
 import { getRustUI, requireRustUI } from '../rust-ui.js'
 import { getRustShelf } from '../rust-shelf.js'
@@ -6,8 +6,8 @@ import { getRustShelf } from '../rust-shelf.js'
 const STORAGE_KEY = 'inhouse-read-reading-preferences'
 
 function storedPreferences() {
-  try { return normalizeReadingPreferences(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')) }
-  catch { return normalizeReadingPreferences() }
+  try { return sessionPreferences(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')) }
+  catch { return sessionPreferences() }
 }
 
 // Observing an existing module never fetches it. A failed import/core must
@@ -35,7 +35,7 @@ export function createLazyReaderExperience(reader, options) {
   // twin: the experience is only built once the core is in. The idle prefetch
   // never reloads the page for a slow download; opening a book does.
   const kit = {
-    normalize:normalizeReadingPreferences, reload:reloadOnceAfterChunkFailure, ignore:() => null,
+    normalize:sessionPreferences, reload:reloadOnceAfterChunkFailure, ignore:() => null,
     begin:() => Promise.all([import('./reader-experience.js'), requireRustUI()]),
     loaded:parts => {
       const native = policy(parts[1])

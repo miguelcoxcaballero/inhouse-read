@@ -1,7 +1,8 @@
 import {readerUI,rustMethods} from './rust-ui-required.js'
 import { rateLabel } from './reading-preferences.js'
 import * as runtime from './neural-runtime.js'
-import * as preferences from './reading-preferences.js'
+import * as readingPreferences from './reading-preferences.js'
+import { sessionPreferences } from './session-preferences.js'
 import * as state from './reading-state.js'
 import * as catalog from './voice-catalog.js'
 import { notifyCloudSettingsChanged } from '../cloud-settings.js'
@@ -13,6 +14,7 @@ import { displayBookTitle } from '../book-title.js'
 // experience is a bound export of rust-ui (reader_experience_policy.rs, experience_shell.rs).
 const experienceKit = { title:displayBookTitle, rate:rateLabel }
 // `catalog` and `notify` are for its parts (chrome, lifecycle, voice and preference flows, actions): experience_parts.rs.
+const preferences = { ...readingPreferences, normalizeReadingPreferences:sessionPreferences }
 const kit = { experience:experienceKit, runtime, preferences, state, catalog, notify:notifyCloudSettingsChanged, ReadingVoice, NeuralVoicePicker }
 
 export class ReaderExperience {

@@ -1,5 +1,6 @@
 // Run from the repository root with Node 22 and Playwright Chromium installed.
 // Use new profiles, the project's public origin and the repository fixtures only.
+import { videoIndex } from './reader-video-index.mjs'
 import { chromium, expect } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -12,7 +13,9 @@ await mkdir(evidence, { recursive: true })
 // Pages may still serve the preceding deployment. Wait only for propagation.
 // Once the expected version is served, never retry a failed interaction.
 async function waitForVersion(request) {
-  const deadline = Date.now() + 180000
+  const started = Date.now()
+  const deadline = started + 420000
+  let delayed = false
   do {
     const response = await request.get(site + '?verify=' + Date.now(), { timeout: 20000 })
     if (!response.ok()) throw new Error('Production HTTP ' + response.status())
@@ -26,8 +29,13 @@ async function waitForVersion(request) {
     const launch = await request.get(site + cache)
     if (!launch.ok()) throw new Error('Missing ' + cache)
     if ((await launch.text()).includes(JSON.stringify(version))) {
-      console.log(JSON.stringify({version, main, cache}))
+      console.log(JSON.stringify({version, main, cache, propagationMs:Date.now()-started}))
       return
+    }
+    // Report the same 180 s objective even if the CDN catches up later.
+    if (!delayed && Date.now()-started >= 180000) {
+      delayed = true
+      console.warn('::warning::Pages still serving an older release after 180 s')
     }
     await sleep(10000)
   } while (Date.now() < deadline)
@@ -69,7 +77,10 @@ function installCloseProbe() {
 
 // A compact visual index of public fixtures for CI clients without ZIP previews.
 // Decode in an isolated blank page after the measured interactions have finished.
-async function preview(browser, format, shots) {
+async function preview(browser, format, shots, recording) {
+  const write = (name,jpeg) => {
+    for (let i=0; i<jpeg.length; i+=4096) console.log('fixture-preview',format,name,i,jpeg.slice(i,i+4096))
+  }
   const page = await browser.newPage()
   try {
     for (const [name, bytes] of shots) {
@@ -86,8 +97,10 @@ async function preview(browser, format, shots) {
         ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
         return canvas.toDataURL('image/jpeg', 0.75).split(',')[1]
       }, bytes.toString('base64'))
-      for (let i=0; i<jpeg.length; i+=4096) console.log('fixture-preview',format,name,i,jpeg.slice(i,i+4096))
+      write(name,jpeg)
     }
+    const bytes = await readFile(await recording.path())
+    if (bytes.length < 12*1024*1024) write('video',await videoIndex(page,bytes))
   } finally { await page.close() }
 }
 
@@ -140,6 +153,7 @@ async function check(browser, format, width, height, colorScheme) {
     const openMs = Date.now() - start
     const opening = await page.evaluate(() => window.finishOpenProbe())
     await capture('open')
+    expect(await page.locator('#reader-screen').evaluate(el => el.style.colorScheme === 'dark')).toBe(colorScheme === 'dark')
     await page.evaluate(installCloseProbe)
     const close = Date.now()
     await page.locator('#reader-back').click()
@@ -156,7 +170,7 @@ async function check(browser, format, width, height, colorScheme) {
     throw error
   } finally {
     await context.close()
-    await preview(browser,format,shots).catch(error => console.warn('Preview unavailable',error.message))
+    await preview(browser,format,shots,page.video()).catch(error => console.warn('Preview unavailable',error.message))
   }
 }
 

@@ -42,6 +42,38 @@ beforeEach(()=>{
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals()})
 describe.each(['bootstrap','shelf','ui'])('lazy reader from %s',start=>{
  const begin=()=>{runtime.shelf=start==='shelf'?rustShelf:null;runtime.ui=start==='ui'?ui:null}
+ it('uses the shell theme only until the reader has its own choice',async()=>{
+  begin()
+  const key='inhouse-read-reading-preferences'
+  const root=document.documentElement
+  const previous=root.dataset.theme
+  try {
+   root.dataset.theme='dark'
+   const lazy=createLazyReaderExperience({},{})
+   expect(lazy.preferences.theme).toBe('night')
+   expect(localStorage.getItem(key)).toBeNull()
+   localStorage.setItem(key,'{"fontSize":24}')
+   expect(lazy.preferences).toMatchObject({theme:'night',fontSize:24})
+   expect(runtime.loads).toBe(0)
+   await lazy.ready()
+   lazy.reloadPreferences()
+   expect(lazy.preferences).toMatchObject({theme:'night',fontSize:24})
+   root.dataset.theme='light'
+   lazy.reloadPreferences()
+   expect(lazy.preferences.theme).toBe('paper')
+   root.dataset.theme='dark'
+   for(const theme of ['paper','night','amoled','sepia','sage']){
+    const saved=JSON.stringify({theme})
+    localStorage.setItem(key,saved)
+    lazy.reloadPreferences()
+    expect(lazy.preferences.theme).toBe(theme)
+    expect(localStorage.getItem(key)).toBe(saved)
+   }
+  } finally {
+   if(previous===undefined)delete root.dataset.theme
+   else root.dataset.theme=previous
+  }
+ })
  it('does no load, constructor or voice work for idle controls and preferences',()=>{
   begin();localStorage.setItem('inhouse-read-reading-preferences','{"theme":"amoled","fontSize":25}')
   const lazy=createLazyReaderExperience({},{}),panel=lazy.panel,voice=lazy.voice
