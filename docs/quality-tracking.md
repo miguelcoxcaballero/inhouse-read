@@ -562,3 +562,9 @@ La exploración del progreso reutiliza la carpeta encontrada durante esa pasada 
 ### Ensayo descartado · Preparación de parámetros WebGL
 
 En la compilación 1.9.34 se repartió la primera lectura de los parámetros de los programas entre llamadas a la comprobación de disponibilidad. En el ensayo `shelf-startup-profile` el envío inicial pasó de 2.513 a 2.001 ms con CPU ×1 y de 4.557 a 3.947 ms con CPU ×4. Sin embargo, la tarea más larga pasó de 2.408 a 2.556 ms y de 2.694 a 2.903 ms respectivamente. A CPU ×4, el segundo callback pasó de 6.381 a 6.720 ms. Se descartó la modificación. Las pruebas de fluidez y de batería físicas siguen pendientes.
+
+### Integración con 1.9.35 y controles de regresión
+
+[La batería de 1.9.34](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49177084241/job/151280980763) registró 9.599 pruebas unitarias aprobadas y seis omitidas. En la primera tanda local del cambio de paneo, con prioridad reducida mientras se medía memoria, el caso del vuelo hasta la papelera tardó 5.521 ms y superó su límite de 5.000 ms. Con prioridad normal pasó en 1.130 ms y luego pasaron juntas las 247 pruebas con sus límites originales. Tras integrar la actualización de voz de `c3a494e` pasaron 265 pruebas en 16 archivos.
+
+El perfil Android simulado de tres pruebas de aplicación carecía de idioma. La inicialización para Node de PDF.js sustituía el navegador por otro con agente de usuario vacío durante la importación diferida. El fallo persistió al esperar explícitamente la consulta de Drive y se observó la pérdida de identidad en el segundo arranque. Se completó el navegador de prueba con `language: 'es-ES'` manteniendo la aserción original de restauración silenciosa. Pasaron 31 casos de los tres archivos.
