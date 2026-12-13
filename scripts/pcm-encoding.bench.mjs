@@ -1,12 +1,19 @@
 // Run after npm run build and playwright install chromium. No network or audio devices.
 import { chromium } from '@playwright/test'
 import { resolve } from 'node:path'
+import { readdir } from 'node:fs/promises'
 
 const files = new Map([
   ['/ui.js', 'src/wasm/ui/inhouse_read_ui.js'],
   ['/ui.wasm', 'src/wasm/ui/inhouse_read_ui_bg.wasm'],
   ['/neural-voice/native-player.js', 'src/js/readers/neural-voice/native-player.js']
 ])
+// wasm-bindgen emits inline_js helpers as relative imports beside the glue.
+// Expose only generated JS files under snippets, never arbitrary request paths.
+const snippets = 'src/wasm/ui/snippets'
+for (const name of await readdir(snippets, {recursive:true})) {
+  if (name.endsWith('.js')) files.set('/snippets/'+name, resolve(snippets,name))
+}
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
@@ -16,7 +23,10 @@ try {
     if (path === '/rust-ui-required.js') return route.fulfill({
       contentType:'text/javascript', body:"import * as ui from './ui.js'; export const readerUI = () => ui"
     })
-    if (!files.has(path)) return route.abort()
+    if (!files.has(path)) {
+      console.warn('Unmapped PCM fixture path', path)
+      return route.abort()
+    }
     return route.fulfill({ path:resolve(files.get(path)), contentType:path.endsWith('wasm')?'application/wasm':'text/javascript' })
   })
   await page.goto('https://pcm.invalid/')
