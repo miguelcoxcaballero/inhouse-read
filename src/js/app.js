@@ -567,14 +567,14 @@ initReadingDisplay()
 stopAndroidImports = initAndroidFileImports({
   onActivity: active => nativeImportShelfGate.setActive(active),
   canImport: () => !app.closingReader && !els.readerScreen.classList.contains('is-preparing'),
-  onFile: file => withShell(shell => shell.app_import_file(shellHost, file)),
+  onFile: file => {
+    warmSelectedPdf(file)
+    return withShell(shell => shell.app_import_file(shellHost, file))
+  },
   onError: error => alert(`No se pudo importar el libro: ${error.message}`)
 })
 // Register the importer against the first shelf frame before warming the reader.
-warmPendingAndroidReader(file => {
-  warmSelectedPdf(file)
-  return readingExperience.prefetch()
-})
+warmPendingAndroidReader(() => readingExperience.prefetch())
 if (hasDriveSession() || isAndroidShell()) {
   syncLibraryToDrive({ silent: true }).catch(error => setDriveSyncStatus(`No se pudo sincronizar: ${error.message}`))
 }

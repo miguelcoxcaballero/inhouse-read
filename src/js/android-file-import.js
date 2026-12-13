@@ -55,7 +55,7 @@ export function warmPendingAndroidReader(prefetch, bridge = globalThis.InhouseBo
   if (!bridge?.pending || !bridge.readChunk || !bridge.acknowledge || document.visibilityState === 'hidden') return
   try {
     const queue = JSON.parse(bridge.pending())
-    if (Array.isArray(queue) && queue.length) return prefetch(queue[0])
+    if (Array.isArray(queue) && queue.length) return prefetch()
   } catch {
     // The Rust importer reports bridge errors when it processes the inbox.
   }

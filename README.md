@@ -2,7 +2,7 @@
 
 ## 1.9.31 — Apertura en paralelo de PDF
 
-Al elegir un PDF en el selector o recibirlo desde Android, el lector puede descargar el motor PDF mientras se preparan los controles. La comprobación de los primeros bytes del libro sigue decidiendo qué lector se usará.
+Al elegir un PDF en el selector o recibir los bytes desde Android, el lector puede descargar el motor PDF mientras se preparan los controles. La comprobación de los primeros bytes del libro sigue decidiendo qué lector se usará.
 
 ## 1.9.30 — Comprobaciones de portadas e importación
 
