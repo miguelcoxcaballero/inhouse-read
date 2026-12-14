@@ -564,6 +564,48 @@ describe('CloudSync', () => {
     expect(drive.uploadDriveFile).not.toHaveBeenCalled()
   })
 
+  it('cancels a queued upload if the account changes before the first cloud module is ready',async()=>{
+    const book=await library.addOrTouch({sourceType:'local',name:'private.pdf',content:new Blob(['private'])})
+    drive.uploadDriveFile.mockResolvedValue({id:'wrong-account',name:book.name})
+    const pending=sync.uploadBook(book)
+    sync.reset()
+    sync.setProfile({id:'account-2'})
+    await expect(pending).resolves.toBeNull()
+    expect(drive.reserveDriveFileId).not.toHaveBeenCalled()
+    expect(drive.uploadDriveFile).not.toHaveBeenCalled()
+    expect((await library.get(book.id)).driveFileId).toBeFalsy()
+  })
+
+  it('runs only the new account request when both wait on the first module load',async()=>{
+    const old=sync.sync()
+    sync.reset()
+    sync.setProfile({id:'account-2'})
+    const fresh=sync.sync()
+    await expect(old).resolves.toBeUndefined()
+    await expect(fresh).resolves.toMatchObject({books:0,errors:[]})
+    expect(drive.listAllDriveBooks).toHaveBeenCalledOnce()
+  })
+
+  it('does not fetch an old file through the new account during cloud bootstrap',async()=>{
+    const book=await library.addOrTouch({sourceType:'drive',driveFileId:'private',name:'private.pdf'})
+    const pending=sync.downloadForOffline(book)
+    sync.reset()
+    sync.setProfile({id:'account-2'})
+    await expect(pending).resolves.toBeNull()
+    expect(drive.downloadDriveFile).not.toHaveBeenCalled()
+    expect((await library.get(book.id)).content).toBeFalsy()
+  })
+
+  it.each(['flushProgress','syncBookProgress'])('cancels a late %s before it reads Drive',async method=>{
+    const book=await library.addOrTouch({sourceType:'drive',driveFileId:'private',name:'private.pdf'})
+    const pending=sync[method](book.id)
+    sync.reset()
+    sync.setProfile({id:'account-2'})
+    await expect(pending).resolves.toBeUndefined()
+    expect(drive.readDriveProgress).not.toHaveBeenCalled()
+    expect(drive.writeDriveProgress).not.toHaveBeenCalled()
+  })
+
   it('allows a fresh sync after reconnect and ignores the old account result', async () => {
     let finishOld
     drive.listAllDriveBooks.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))

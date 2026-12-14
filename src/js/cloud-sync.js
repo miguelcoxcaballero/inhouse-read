@@ -54,7 +54,18 @@ export class CloudSync {
   setProfile(profile) { this.#profile = profile; this.#native?.setProfile(profile) }
 
   #call(name, ...args) {
-    return this.#native ? this.#native[name](...args) : this.#ready().then(native => native[name](...args))
+    if (this.#native) return this.#native[name](...args)
+    // Rust checks the generation once work starts. A request still waiting
+    // for the first shelf frame or the WASM import predates that guard.
+    const epoch = this.#epoch
+    const cancelled = name === 'uploadBook' || name === 'downloadForOffline' ? null : undefined
+    return this.#ready().then(
+      native => epoch === this.#epoch ? native[name](...args) : cancelled,
+      error => {
+        if (epoch !== this.#epoch) return cancelled
+        throw error
+      }
+    )
   }
 
   /** Forget the app's copy, without deleting or trashing the Drive file. */
@@ -77,7 +88,7 @@ export class CloudSync {
     if (!bookId) return
     const epoch = this.#epoch
     this.#ready().then(native => { if (epoch === this.#epoch) native.scheduleProgress(bookId) },
-      error => this.#host.onStatus(`Progreso pendiente: ${error.message}`))
+      error => { if (epoch === this.#epoch) this.#host.onStatus(`Progreso pendiente: ${error.message}`) })
   }
 
   flushProgress(bookId) { return this.#call('flushProgress', bookId) }
