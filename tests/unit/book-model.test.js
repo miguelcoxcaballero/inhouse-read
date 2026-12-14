@@ -554,6 +554,25 @@ describe('real shelf book materials', () => {
     overview.userData.dispose();
   });
 
+  it('shares overview page pixels but keeps finishes, sampling and disposal independent', () => {
+    canvasContext();
+    const make = pageEdgeFinish => createBookModel({ ...book, pageEdgeFinish }, style, 132, 200, 40, null,
+      { shelf:true, overview:true, shareOverviewPaper:true });
+    const first = make('matte'), second = make('glossy');
+    const a = first.getObjectByName('page-block').material, b = second.getObjectByName('page-block').material;
+    expect(a.map).not.toBe(b.map);
+    expect(a.map.source === b.map.source).toBe(true);
+    expect(a.roughness).not.toBe(b.roughness);
+    a.map.repeat.set(3, 4);
+    expect(b.map.repeat.toArray()).toEqual([1, 1]);
+    const released = vi.fn();
+    b.map.addEventListener('dispose', released);
+    first.userData.dispose();
+    expect(released).not.toHaveBeenCalled();
+    second.userData.dispose();
+    expect(released).toHaveBeenCalledOnce();
+  });
+
   it('retains the physical curve, boards, pages, bookmark and finishes in the overview', async () => {
     canvasContext();
     const nextBook = { ...book, progressFraction:.4, spineFinish:'gold', spineTextFinish:'silver',

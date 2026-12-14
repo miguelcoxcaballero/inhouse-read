@@ -282,7 +282,7 @@ function blankPageMap() {
 // calls back; the asynchronous relief bake is the module's too (rust-ui/src/relief_bake.rs). Shelf and lifted copies of a book overlap during a
 // transition: book-cover-images keeps the decoded image alive for exactly that overlap.
 export function createBookModel(book, style, width, height, thickness, coverUrl,
-  { shelf = false, overview = false, inspectionResolution = 0, eagerRelief = true } = {}) {
+  { shelf = false, overview = false, inspectionResolution = 0, eagerRelief = true, shareOverviewPaper = false } = {}) {
   const rust = needRustShelf(), host = modelHost(), group = new THREE.Group(), ud = group.userData;
   const quality = rust.book_model_plan(height, Boolean(shelf), Boolean(overview), inspectionResolution, pixelRatio());
   const inspection = quality.inspectionResolution, detail = Boolean(quality.detail);
@@ -366,10 +366,15 @@ export function createBookModel(book, style, width, height, thickness, coverUrl,
   const inset = s.inset = height * .009;
   let edges, pageBlock;
   if (overview) {
-    // A thumbnail keeps a plain block and one tiny owned raster.
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
-    rust.book_thumbnail_pages(canvas.getContext('2d'));
-    const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
+    // Identical paper stripes for every overview. As for detailed books,
+    // clone the sampler so each model still owns its finish and disposal.
+    const paintPaper = () => {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
+      rust.book_thumbnail_pages(canvas.getContext('2d'));
+      const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    };
+    const map = shareOverviewPaper ? sharedTexture('pages-overview', paintPaper) : paintPaper();
     edges = new THREE.MeshPhysicalMaterial({ map, roughness:1 });
     pageBlock = new THREE.Mesh(new THREE.BoxGeometry(width - inset * 2, height - inset * 2, thickness - board * 2.4), edges);
     pageBlock.position.set(inset * .3, 0, 0); group.add(pageBlock);
