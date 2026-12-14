@@ -1,5 +1,11 @@
 # inhouse read
 
+## 1.9.41 — Importaciones interrumpidas y lectura sin conexión
+
+Si Android devuelve un bloque vacío al abrir un archivo, el lector conserva la copia pendiente y vuelve a intentarlo al regresar a la app.
+
+Si llega el aviso de una versión web nueva justo después de perder la conexión, el lector espera a recuperar la red antes de recargar. Mientras lees, se suspende el temporizador que busca versiones nuevas.
+
 ## 1.9.40 — Reinicio de la lectura en voz alta
 
 Al detener o reiniciar una frase desde el aviso de inicio de audio de Android, se descartan el resaltado y el audio pendientes de la frase anterior aunque se reutilice su número.
