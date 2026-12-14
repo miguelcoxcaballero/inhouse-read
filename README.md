@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.53 — Liberar audio al terminar cada fragmento
+
+Durante la lectura en voz alta en la web, el reproductor suelta cada fragmento de audio reproducido aunque la frase siga recibiendo audio. El resaltado continúa siguiendo el reloj de salida.
+
 ## 1.9.52 — Continuar el arrastre tras ampliar
 
 Cuando la gráfica sigue dibujando la estantería, el zoom recoge el último movimiento de los dedos y evita acumular dibujos intermedios. Al soltar, prepara también el espacio alrededor para que puedas seguir arrastrando a resolución de pantalla.

@@ -36,6 +36,34 @@ describe('GaplessPlayer', () => {
     expect(player.buffered()).toBeCloseTo(0.03 + 4.5, 2)
   })
 
+  it('releases rendered buffers while the same utterance is still streaming', () => {
+    ctx.outputLatency = 0.2
+    const marks = []
+    player.onMark = (id, offset) => marks.push([id, offset])
+    for (let i = 0; i < 32; i++) {
+      player.schedule(7, pcm(1), 22050, {last:false, marks:[{sample:21000, offset:i}]})
+      const node = ctx.sources.at(-1)
+      const disconnect = vi.spyOn(node, 'disconnect')
+      advance(ctx, 1.05)
+      node.onended()
+      expect(disconnect).toHaveBeenCalledOnce()
+      expect(node.onended).toBeNull()
+      const pieces = player.units.get(7).sources
+      expect(pieces.filter(piece => piece.source)).toHaveLength(0)
+      expect(marks).toHaveLength(i)
+      advance(ctx, 0.25)
+      expect(marks.at(-1)).toEqual([7, i])
+    }
+    expect(starts).toHaveLength(1)
+    expect(ends).toEqual([])
+    player.schedule(7, pcm(1), 22050, {last:true})
+    player.stopAll()
+    expect(ctx.sources.at(-1).stopped).toBe(true)
+    advance(ctx, 2)
+    expect(ends).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('fires start when the first sample is audible and done when the last one has played', () => {
     player.schedule(1, pcm(1), 22050, { last: true })
     player.schedule(2, pcm(1), 22050, { last: true })

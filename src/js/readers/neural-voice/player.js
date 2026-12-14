@@ -70,6 +70,14 @@ export class GaplessPlayer {
       ui().gapless_arm(this, u, time, task, slot)
     }, ms)
   }
-  _released(source) { return () => { try { source.disconnect() } catch { /* already */ } } }
+  _released(source, piece) {
+    return () => {
+      // Audio may finish rendering before the output latency elapses.
+      // Release only the node. The clock still owns the marks and end cue.
+      source.onended = null
+      if (piece) piece.source = null
+      try { source.disconnect() } catch { /* already disconnected */ }
+    }
+  }
 }
 

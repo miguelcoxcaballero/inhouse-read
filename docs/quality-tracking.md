@@ -986,3 +986,10 @@ En la web pública 1.9.51, el mismo perfil con toque final tardó 75 ms en mostr
 En el paquete final local 1.9.52 se midieron 26 ms hasta el desplazamiento, 21 ms hasta la señal de reposo tras invertir, 37 ms dentro de la página al pulsar y 10 307 ms de ida y vuelta del último toque. La tarea más larga fue de 702 ms. Se registraron una marca de ampliación y cuatro consultas sin espera. El contador de dibujos de sala avanzó de 12 a 15. La variación previa al gesto (12 dibujos en esta ejecución frente a uno en otra) queda pendiente de diagnóstico. La captura de 1170 × 2532 difirió de la web anterior en un píxel, con diferencia máxima de 1/255. El lienzo conservó 1170 × 2349.
 
 Las diez evaluaciones globales y la media siguen NV. No hay medición de presentación física a 120 Hz ni de energía. No se publicó APK.
+
+
+## 1.9.53 · Liberar audio al terminar cada fragmento
+
+Se invocó `_released` de las dos versiones con 32 fragmentos de 22 050 muestras Float32 para una misma frase. Tras 32 eventos de fin, las referencias desde `unit.sources` retenían 2 822 400 bytes de muestras en la referencia y cero en la candidata. Es un conteo de referencias de la cola en un modelo JavaScript. No mide la memoria total del navegador, el momento de recogida de basura ni energía. `neural-voice-player.test.js` comprueba 32 entregas, latencia simulada de 200 ms, marcas posteriores a la desconexión y parada del último fragmento aún activo. La trayectoria Android de AudioTrack permanece intacta.
+
+En las verificaciones públicas de EPUB oscuro de 1.9.46 y 1.9.51 se analizaron 203 y 235 muestras respectivamente sin detectar destellos. En la 1.9.46 el primer lomo fue visible a 4420 y 3655 ms pero el recorrido de regreso agotó los 60 s. Se conserva la incidencia para comprobarla con la sala actual.

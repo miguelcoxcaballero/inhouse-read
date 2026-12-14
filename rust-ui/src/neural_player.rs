@@ -108,7 +108,8 @@ pub fn gapless_schedule(p:JsValue,unit:JsValue,pcm:JsValue,sample_rate:JsValue,o
  method(&source,"connect",&[&read(&ctx,"destination")?])?;
  let start=jmax(num(&read(&p,"nextTime")?),num(&read(&ctx,"currentTime")?)+LEAD);
  let end=start+num(&read(&buffer,"duration")?);
- set(&source,"onended",&method(&p,"_released",&[&source])?)?;
+ let piece=Object::new();set(&piece,"source",&source)?;set(&piece,"start",&n(start))?;set(&piece,"end",&n(end))?;
+ set(&source,"onended",&method(&p,"_released",&[&source,&piece])?)?;
  method(&source,"start",&[&n(start)])?;
  set(&p,"nextTime",&n(end))?;set(&p,"scheduled",&JsValue::TRUE)?;
  let units=read(&p,"units")?;let mut u=method(&units,"get",&[&unit])?;
@@ -118,7 +119,6 @@ pub fn gapless_schedule(p:JsValue,unit:JsValue,pcm:JsValue,sample_rate:JsValue,o
   method(&units,"set",&[&unit,&u])?;
   when(&p,&u,start,&task("start",&u,&unit,&JsValue::UNDEFINED)?)?;
  }
- let piece=Object::new();set(&piece,"source",&source)?;set(&piece,"start",&n(start))?;set(&piece,"end",&n(end))?;
  method(&read(&u,"sources")?,"push",&[&piece])?;set(&u,"end",&n(end))?;
  if !marks.is_undefined(){
   let rate=num(&sample_rate);
@@ -139,6 +139,7 @@ fn drop_unit(p:&JsValue,u:&JsValue)->R<()>{
  let sources=arr(&read(u,"sources")?);
  for i in 0..sources.length(){
   let source=read(&sources.get(i),"source")?;
+  if absent(&source){continue;}
   let _=(||->R<()>{set(&source,"onended",&JsValue::NULL)?;method(&source,"stop",&[])?;Ok(())})();
   let _=method(&source,"disconnect",&[]);
  }
