@@ -52,6 +52,29 @@ describe('Android file intent inbox', () => {
     expect(bridge.acknowledge).toHaveBeenCalledWith('book-1')
     stop()
   })
+  it.each([
+    ['invalid Base64', () => '***'],
+    ['whitespace only', () => '   '],
+    ['oversized final block', () => 'AAECAw=='],
+    ['bridge exception', () => { throw new Error('disconnected') }]
+  ])('does not delete the Android inbox copy after %s', async (_, fail) => {
+    const bridge = inbox()
+    bridge.readChunk.mockReturnValueOnce('JVA=').mockImplementationOnce(fail)
+    const onError = vi.fn(), onFile = vi.fn()
+    const stop = initAndroidFileImports({bridge, onError, onFile})
+    try {
+      await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
+      expect(onError.mock.calls[0][0].code).toBe('LOCAL_BOOK_STORAGE_FAILED')
+      expect(onFile).not.toHaveBeenCalled()
+      expect(bridge.acknowledge).not.toHaveBeenCalled()
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(bridge.acknowledge).toHaveBeenCalledExactlyOnceWith('book-1'))
+      expect(bridge.readChunk.mock.calls.map(([, offset]) => offset)).toEqual([0,2,0,2,4])
+      expect(onFile).toHaveBeenCalledOnce()
+      expect([...new Uint8Array(await onFile.mock.calls[0][0].arrayBuffer())]).toEqual([37,80,68,70,45])
+    } finally { stop() }
+  })
+
   it('retains the original when a missing last chunk would decode as three valid bytes', async () => {
     const bridge = inbox()
     bridge.readChunk.mockReturnValueOnce('JVA=').mockReturnValueOnce(null)

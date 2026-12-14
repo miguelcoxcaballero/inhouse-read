@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.44 — Conservar los libros ante fallos de transferencia
+
+Si Android interrumpe el envío, entrega un bloque ilegible o supera el tamaño anunciado, se conserva la copia de la cola para volver a leerla desde el principio al regresar a la aplicación.
+
 ## 1.9.43 — Cámara 3D y descargas de Drive
 
 Al desplazar la estantería ampliada, el lector mueve la cámara sin recalcular la posición de cada objeto cuando la escena está quieta. Conserva la resolución de pantalla y el suavizado.

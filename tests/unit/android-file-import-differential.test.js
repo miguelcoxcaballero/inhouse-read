@@ -46,22 +46,26 @@ async function run(init, seed) {
       const entry = scenario.entries.find(candidate => candidate.id === id)
       const bytes = data.get(id) || new Uint8Array()
       const chunk = bytes.slice(offset, offset + (entry?.step || 2))
+      let wire = text(chunk)
       switch (entry?.glitch) {
-        case 'empty':
-          // Model the Android I/O sentinel as a recoverable read error for
-          // the frozen importer. Production receives the literal wire value.
-          if (init === reference) throw Object.assign(
-            new Error('Se interrumpió la lectura del archivo. Se reintentará al volver a la aplicación.'),
-            {code:'LOCAL_BOOK_STORAGE_FAILED'})
-          return ''
-        case 'garbage': return '***'
-        case 'whitespace': return text(chunk).replace(/(.{2})/g, '$1 \n')
-        case 'long': return text(new Uint8Array(40))
-        case 'nopad': return text(chunk).replace(/=+$/, '')
-        case 'url': return text(chunk).replace(/\+/g, '-')
-        case 'unicode': return 'é' + text(chunk)
-        default: return text(chunk)
+        case 'empty': wire = ''; break
+        case 'garbage': wire = '***'; break
+        case 'whitespace': wire = wire.replace(/(.{2})/g, '$1 \n'); break
+        case 'long': wire = text(new Uint8Array(40)); break
+        case 'nopad': wire = wire.replace(/=+$/, ''); break
+        case 'url': wire = wire.replace(/\+/g, '-'); break
+        case 'unicode': wire = 'é' + wire; break
       }
+      // Only the frozen importer needs our model of recoverable transport
+      // errors. Feed the original wire string to Rust, even on corruption.
+      if (init === reference) {
+        let count = 0
+        try { count = atob(wire).length } catch { /* malformed block */ }
+        if (!count || offset + count > entry.size) throw Object.assign(
+          new Error('Se interrumpió la lectura del archivo. Se reintentará al volver a la aplicación.'),
+          {code:'LOCAL_BOOK_STORAGE_FAILED'})
+      }
+      return wire
     },
     acknowledge(id) { log.push(['acknowledge', id]); const at = inbox.findIndex(entry => entry.id === id); if (at >= 0) inbox.splice(at, 1) }
   }

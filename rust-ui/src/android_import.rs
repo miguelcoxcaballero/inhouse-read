@@ -7,6 +7,12 @@ use wasm_bindgen::{prelude::*,JsCast};
 use js_sys::{Array,Function,Set,Uint8Array};
 use crate::cloud_host::*;
 
+// A failed transfer says nothing about the document. Android deletes its
+// queued copy on acknowledgement, so preserve it until a foreground retry.
+fn interrupted()->JsValue{
+ error_with_code("Se interrumpió la lectura del archivo. Se reintentará al volver a la aplicación.","LOCAL_BOOK_STORAGE_FAILED")
+}
+
 struct Core{host:JsValue,bridge:JsValue,busy:Cell<bool>,stopped:Cell<bool>,failures:Set,
  interval:RefCell<JsValue>,listener:RefCell<JsValue>,callbacks:RefCell<Vec<Closure<dyn FnMut()>>>}
 
@@ -68,18 +74,18 @@ impl Core{
   let mut offset=0.0;
   while offset<total{
    if self.stopped.get(){return Ok(false);}
-   let encoded=call(&self.bridge,"readChunk",&[id,&offset.into()])?;
+   let encoded=call(&self.bridge,"readChunk",&[id,&offset.into()]).map_err(|_|interrupted())?;
    // The decoded buffer belongs to the browser, without round-tripping the
    // strings or bytes via WASM. The final File can share immutable Blob parts.
-   let bytes:Uint8Array=call(&self.host,"decodeChunk",&[&encoded])?.unchecked_into();
+   let bytes:Uint8Array=call(&self.host,"decodeChunk",&[&encoded]).map_err(|_|interrupted())?.unchecked_into();
    let count=f64::from(bytes.length());
-   if count==0.0||offset+count>total{return Err(error("No se pudo leer el archivo completo. Vuelve a abrirlo desde Archivos."));}
-   let part=construct("Blob",&[&Array::of1(&bytes).into()])?;
+   if count==0.0||offset+count>total{return Err(interrupted());}
+   let part=construct("Blob",&[&Array::of1(&bytes).into()]).map_err(|_|interrupted())?;
    chunks.push(&part);offset+=count;
    settle(call(&self.host,"yieldTask",&[])).await?;
   }
   let kind=or(get(entry,"mimeType"),"application/octet-stream".into());
-  let file=construct("File",&[&chunks,&get(entry,"name"),&object(&[("type",kind)])])?;
+  let file=construct("File",&[&chunks,&get(entry,"name"),&object(&[("type",kind)])]).map_err(|_|interrupted())?;
   settle(call(&self.host,"onFile",&[&file])).await?;
   call(&self.bridge,"acknowledge",&[id])?;Ok(true)
  }
