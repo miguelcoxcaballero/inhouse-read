@@ -331,7 +331,13 @@ impl Core{
  async fn download(self:Rc<Self>,file_id:JsValue,options:JsValue)->Result<JsValue,JsValue>{
   let generation=self.generation.get();
   let url=format!("{DRIVE_FILES_URL}/{}?alt=media",encode_uri_component(&file_id));
-  let blob=self.fetch(&url.into(),&object(&[("transfer",JsValue::TRUE)]),generation).await?.blob().await?;
+  let reply=self.fetch(&url.into(),&object(&[("transfer",JsValue::TRUE)]),generation).await?;
+  // This request has no Range header. A successful partial response must
+  // never become the local original or acquire the remote file's checksum.
+  let incomplete=||error("La descarga de Google Drive está incompleta. Vuelve a intentarlo.");
+  if matches!(get(&reply.response,"status").as_f64(),Some(204.0|205.0|206.0)){return Err(incomplete());}
+  let blob=reply.blob().await?;
+  if get(&blob,"size").as_f64()==Some(0.0){return Err(incomplete());}
   self.require(generation)?;
   let name=get(&options,"name");let name=if nullish(&name){file_id}else{name};
   let kind=or(or(get(&options,"mimeType"),get(&blob,"type")),"application/octet-stream".into());

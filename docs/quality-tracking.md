@@ -693,3 +693,19 @@ En Chromium a 390 × 844 se contaron los intervalos activos de 600 000 ms en la 
 En el controlador web de 1.9.41, la secuencia suspended → interrupted → running perdía los tres avisos aparcados en una reproducción con reloj simulado. En la candidata se entrega una vez cada aviso (inicio, marca y fin) en los dos órdenes de pausa y se libera el listener al cerrar. `tests/unit/neural-voice-player.test.js` exige además cero temporizadores pendientes durante las pausas de 60 s y el orden exacto con el reloj de pruebas. No acredita ahorro de batería ni comportamiento ante llamadas físicas.
 
 La 1.9.40 pasó 9618 pruebas unitarias y omitió 6 (trabajo 151307774165), incluidas las 23 del reproductor nativo y las 6 de fugas de recursos de nube e importación. La 1.9.39 pasó 458 comprobaciones dirigidas y 16 recorridos Chromium antes del despliegue. Su verificación pública caducó con los módulos de 1.9.37 aún servidos. La cola de Pages sustituyó el despliegue de 1.9.40 por 1.9.41. Sin certificación pública de esas versiones intermedias.
+
+## 1.9.43 · Integridad de los archivos locales
+
+### Descargas completas de Google Drive
+
+El cliente solicitaba el archivo completo sin cabecera Range. Las respuestas HTTP 206, 204, 205 y 200 con cero bytes podían pasar el control de éxito de HTTP y entregar un File aunque faltaran bytes. Se reprodujeron los cuatro casos. El cambio en `drive_client.rs` rechaza los tres primeros estados antes de leer el cuerpo y un Blob vacío antes de construir el archivo. Se mantienen los controles de sesión y no se hace una segunda lectura del documento.
+
+En Chromium con el servidor simulado de Drive, los primeros 64 bytes de `tiny.pdf` con HTTP 206 produjeron un aviso de sincronización incompleta y ningún contenido guardado en IndexedDB. Tras recargar con una respuesta completa se verificaron tamaño y SHA-256 del original, además del enlace a Drive. Reproducir con `tests/e2e/drive-library-restore.spec.mjs -g 'rejects a partial PDF'`. El cambio no permite detectar por sí solo todos los truncamientos posibles de una respuesta HTTP 200 no vacía.
+
+La primera prueba del reintento llegó a convertir el Blob de Node en el texto de 13 bytes `[object Blob]` mediante File de jsdom. Se usa File nativo en esa prueba. La comparación diferencial generaba respuestas vacías para registros sintéticos que solo tienen metadatos. Para contrastar descargas normales se les proporciona contenido a ambos clientes y se prueban los cuerpos vacíos aparte. Después pasaron 90 pruebas de cinco archivos, incluidas las comparaciones de 120 escenarios del cliente y 70 de sincronización y copia de seguridad.
+
+### Ensayo descartado · Recuperación de la textura central al invertir un gesto
+
+Se conservó la textura inicial de la sala ampliada mientras se trasladaban las luces con la estantería a zoom fijo. El retorno al origen recuperaba esa textura mientras siguieran válidos la escena, la densidad, el tamaño y el contexto WebGL. Se invalidaba ante cambios de contenido. En Chromium, con dos lámparas encendidas, un recorrido de 18 posiciones a DPR 3 necesitó tres redibujos y cero copias de textura durante el movimiento. El SHA-256 de todos los píxeles RGBA del lienzo coincidió al volver a la posición inicial. Pasaron 11 pruebas de sala, incluidas las inversiones de sentido a DPR 2,75 y 3.
+
+Se usó el recorrido de 1.9.36 en dos compilaciones diagnósticas con los mismos módulos WASM de estantería de 1.9.38. Ambas emplearon el mismo controlador y cronómetro de entrada. En orden referencia, ensayo, ensayo, referencia, los redibujos en las 120 entradas fueron 9 / 5 / 5 / 9 y el P95 de CPU de callbacks fue de 87,7 / 30,4 / 31,3 / 68,1 ms. El P99 de entrada hasta cambio del DOM pasó de 233,3 a 396,5 ms y de 326,3 a 339,9 ms. La peor latencia en ambas parejas impide integrar el cambio, pese al menor número de redibujos. La traza de Chromium no mide presentación física.

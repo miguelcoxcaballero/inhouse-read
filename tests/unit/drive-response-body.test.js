@@ -1,3 +1,4 @@
+import {File as NodeFile} from 'node:buffer'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 vi.mock('../../src/js/rust-ui.js', async () => (await import('./helpers/rust-ui-real.js')).rustUiMock())
 let drive
@@ -78,6 +79,27 @@ describe('Drive response bodies after switching account',()=>{
   await Promise.resolve();await Promise.resolve();await Promise.resolve()
   for(const release of releases.slice(1))release(new Response(JSON.stringify({files:[{id:'new-account-folder'}]})))
   await current;await repeated
+  expect(fetch).toHaveBeenCalledTimes(2)
+ })
+})
+
+describe('full Drive media transfers',()=>{
+ it.each([206,204,205,200])('rejects partial or empty status %s without caching it and accepts a complete retry',async status=>{
+  // Node's Response returns a native Blob. A jsdom File stringifies it.
+  vi.stubGlobal('File',NodeFile)
+  const partial=status===206
+  const headers=partial?{'Content-Range':'bytes 0-2/9'}:{}
+  const transfer=new Response(partial?'abc':null,{status,headers})
+  const read=vi.spyOn(transfer,'blob')
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(transfer)
+   .mockResolvedValueOnce(new Response('abcdefghi')))
+  const download=()=>drive.downloadDriveFile('document',{name:'book.pdf'})
+  await expect(download()).rejects.toThrow(/incompleta/)
+  if(partial)expect(read).not.toHaveBeenCalled()
+  expect(token()).toBe('old-test-token')
+  const complete=await download()
+  expect(complete.name).toBe('book.pdf')
+  expect(await complete.text()).toBe('abcdefghi')
   expect(fetch).toHaveBeenCalledTimes(2)
  })
 })

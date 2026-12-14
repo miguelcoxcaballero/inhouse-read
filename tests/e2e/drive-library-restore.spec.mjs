@@ -102,3 +102,27 @@ test('Drive keeps one original when its upload reply is lost and the application
     expect(createHash('sha256').update(restored[0].bytes).digest('hex')).toBe(expectedHash)
   } finally { await context.close() }
 })
+
+test('Drive rejects a partial PDF and restores the original on the next launch', async ({page,context})=>{
+  test.setTimeout(120_000)
+  const drive=driveServer(), name='partial.pdf', id='partial-pdf'
+  const bytes=readFileSync('tests/e2e/fixtures/tiny.pdf')
+  drive.files.set('root-folder',{id:'root-folder',name:'inhouse read',mimeType:'application/vnd.google-apps.folder'})
+  drive.files.set(id,{id,name,parents:['root-folder'],mimeType:'application/pdf',size:String(bytes.length),
+    md5Checksum:createHash('md5').update(bytes).digest('hex'),bytes})
+  await drive.connect(context)
+  let partial=true
+  await page.route('https://www.googleapis.com/drive/v3/files/partial-pdf?alt=media',route=>{
+    if (!partial) return route.fallback()
+    return route.fulfill({status:206,contentType:'application/pdf',body:bytes.subarray(0,64),
+      headers:{'Content-Range':`bytes 0-63/${bytes.length}`}})
+  })
+  await page.goto(process.env.IHR_TEST_URL || '/')
+  await expect(page.locator('#drive-sync-status')).toContainText('descarga de Google Drive está incompleta',{timeout:45_000})
+  expect(await localBookBytes(page,name)).toBeNull()
+  partial=false
+  await page.reload()
+  await expect.poll(()=>localBookBytes(page,name),{timeout:45_000}).toMatchObject({
+    bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),hasDriveCopy:true
+  })
+})

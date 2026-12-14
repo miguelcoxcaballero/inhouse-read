@@ -80,7 +80,9 @@ function makeServer(trace) {
     if (media && params.get('alt') === 'media') {
       const item = server.items.get(decodeURIComponent(media[1]))
       if (!item) return jsonResponse({ error: { message: 'File not found' } }, 404)
-      return new Response(item.content ?? '', { status: 200, headers: { 'Content-Type': item.mimeType || 'text/plain' } })
+      // Metadata-only seeds need a valid media payload for equivalence.
+      // Empty responses have their own recovery contract in drive-response-body.
+      return new Response(item.content ?? 'fixture-media', { status: 200, headers: { 'Content-Type': item.mimeType || 'text/plain' } })
     }
     const upload = target.pathname.match(/^\/upload\/drive\/v3\/files(?:\/([^/]+))?$/)
     if (upload) {
