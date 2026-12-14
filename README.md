@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.49 — Cambiar de dirección después del zoom
+
+Al volver a arrastrar la estantería, puedes cambiar de dirección mientras se preparan las texturas. En Android, la aplicación da prioridad al archivo que has abierto y reserva su hueco al volver al estante.
+
 ## 1.9.48 — Gestos encadenados en la estantería 3D
 
 Al soltar el zoom puedes seguir moviendo la estantería mientras se preparan los detalles de los libros. Al abrir un archivo durante el arranque, el lector tiene prioridad.

@@ -88,8 +88,8 @@ function notifiedInbox(callback, canImport, isActive, transitionNodes) {
 
 /** Consume the Android intent inbox without passing entire books as base64 strings
  * (rust-ui/src/android_import.rs). The bridge, the timers and the page visibility are
- * handed to the Rust importer as callbacks; where the module is not in memory yet, it
- * starts once the first shelf frame has drawn. */
+ * handed to the Rust importer as callbacks. A confirmed launch file can start
+ * the reader before the first shelf frame. */
 export function initAndroidFileImports({ onFile, onError, onActivity, prefetch, canImport = () => true,
   bridge = globalThis.InhouseBookImports, pollMs = 1000, schedulePoll = visiblePoll,
   transitionNodes = [document.body] } = {}) {
@@ -106,9 +106,9 @@ export function initAndroidFileImports({ onFile, onError, onActivity, prefetch, 
     }
   }
   const notified = bridge.hasInboxNotifications?.() === true
+  let active = false
+  let inbox
   if (notified) {
-    let active = false
-    let inbox
     host.interval = callback => {
       inbox = notifiedInbox(callback, canImport, () => active, transitionNodes)
       return inbox.stop
@@ -119,12 +119,6 @@ export function initAndroidFileImports({ onFile, onError, onActivity, prefetch, 
       // after its only native notification has already been consumed.
       if (!allowed) inbox?.notify()
       return allowed
-    }
-    host.onActivity = value => {
-      if (value && preparing) { preparing = false; active = true; return }
-      active = value
-      if (!active && inbox) queueMicrotask(inbox.resume)
-      onActivity?.(value)
     }
   }
   let importer = null
@@ -159,7 +153,17 @@ export function initAndroidFileImports({ onFile, onError, onActivity, prefetch, 
   // until the first intent or foreground retry. A later WASM start reads
   // the current queue, including any arrivals while the module loaded.
   const pending = prefetch ? warmPendingAndroidReader(prefetch, bridge) : undefined
-  if (notified && pending === true && !loadedCloudModule()) {
+  // Older bridges also tell us about a real file at launch. Only their
+  // subsequent wakeup mechanism differs from a notifying bridge.
+  if (notified || pending === true) {
+    host.onActivity = value => {
+      if (value && preparing) { preparing = false; active = true; return }
+      active = value
+      if (!active && inbox) queueMicrotask(inbox.resume)
+      onActivity?.(value)
+    }
+  }
+  if (pending === true && !loadedCloudModule()) {
     // The requested document takes precedence over constructing its hidden
     // room. Hand this activity to Rust once the queue is confirmed.
     preparing = true

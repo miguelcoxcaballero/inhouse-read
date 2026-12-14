@@ -18,7 +18,7 @@ function setup({zoom=1,width=800,height=800,reduced=false}={}) {
         view.panX=Math.max(-x,Math.min(x,view.panX));view.panY=Math.max(-y,Math.min(y,view.panY));
       } return {...view};
     })};
-  const cancel=vi.fn(),control=createShelfZoom({root,scroller,getScene:()=>scene,isEnabled:()=>enabled,onGestureStart:cancel}); controllers.push(control);
+  const cancel=vi.fn(),control=createShelfZoom({root,scroller,settleOnRelease:true,getScene:()=>scene,isEnabled:()=>enabled,onGestureStart:cancel}); controllers.push(control);
   const pointer=(type,id,x,y,time=clock,pointerType='touch',node=scroller)=>{
     clock=time;const event=new Event(type,{bubbles:true,cancelable:true});
     Object.defineProperties(event,{timeStamp:{value:time},pointerType:{value:pointerType},pointerId:{value:id},clientX:{value:x},clientY:{value:y}});
@@ -52,6 +52,38 @@ it('keeps pinch zoom bounded and lets fingers switch naturally into panning',()=
   h.pointer('pointermove',1,100,325,51);h.step();expect(h.view.panY).toBe(before+25);
   h.pointer('pointerup',1,100,325,70);expect(h.scene.setInspectionView.mock.lastCall[1].moving).toBe(false);
 });
+it('accepts another pan immediately after a centred pinch without a frame between gestures',()=>{
+  const h=setup();
+  h.pointer('pointerdown',1,150,300,0);h.pointer('pointerdown',2,250,300,0);
+  h.pointer('pointermove',1,100,300,16);h.pointer('pointermove',2,300,300,16);
+  h.step();
+  h.pointer('pointerup',1,100,300,40);h.pointer('pointerup',2,300,300,40);
+  expect(h.view.zoom).toBe(2);
+  expect(h.pending).toBe(0);
+  expect(h.scene.setInspectionView.mock.lastCall[1].moving).toBe(false);
+  h.pointer('pointerdown',3,100,300,41);h.pointer('pointermove',3,140,300,57);h.step();
+  expect(h.view.panX).toBe(40);
+  expect(h.scene.setInspectionView.mock.lastCall[1].moving).toBe(true);
+});
+it('finishes a stationary in-bounds pan even if the GPU stops delivering frames',()=>{
+  const h=setup({zoom:2});
+  h.pointer('pointerdown',1,100,200,0);
+  h.pointer('pointermove',1,140,200,32);h.step();
+  h.pointer('pointerup',1,140,200,160);
+  expect(h.pending).toBe(0);
+  expect(h.scene.setInspectionView).toHaveBeenLastCalledWith(expect.objectContaining({panX:40}),
+    {moving:false,renderNow:true});
+});
+it('keeps a queued movement when the finger lifts before the display frame',()=>{
+  const h=setup({zoom:2});
+  h.pointer('pointerdown',1,100,200,0);
+  h.pointer('pointermove',1,140,200,32);
+  h.pointer('pointerup',1,140,200,160);
+  expect(h.pending).toBe(1);
+  h.step();
+  expect(h.view.panX).toBe(40);
+  expect(h.pending).toBe(0);
+});
 it('coasts after a flick, gradually slows, and stops immediately when touched again',()=>{
   const h=setup({zoom:2});h.pointer('pointerdown',1,100,200,0);h.pointer('pointermove',1,130,200,16);
   h.pointer('pointermove',1,170,200,32);h.step();h.pointer('pointerup',1,170,200,50);
@@ -64,7 +96,7 @@ it('coasts after a flick, gradually slows, and stops immediately when touched ag
 it('resists the edge and settles back without bouncing past it',()=>{
   const h=setup({zoom:2,width:200});h.pointer('pointerdown',1,0,200,0);h.pointer('pointermove',1,500,200,200);h.step();
   expect(h.view.panX).toBeGreaterThan(100);expect(h.view.panX).toBeLessThan(148);
-  h.pointer('pointerup',1,500,200,320);let previous=h.view.panX;
+  h.pointer('pointerup',1,500,200,320);expect(h.pending).toBe(1);let previous=h.view.panX;
   for(let i=0;i<80;i++){h.step();expect(h.view.panX).toBeLessThanOrEqual(previous);expect(h.view.panX).toBeGreaterThanOrEqual(100);previous=h.view.panX;}
   expect(h.view.panX).toBe(100);expect(h.pending).toBe(0);
 });

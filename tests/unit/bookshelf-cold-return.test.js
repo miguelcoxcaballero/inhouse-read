@@ -51,20 +51,25 @@ function create(options = {}) {
     getBookGeometryState:() => geometry, ...options });
   return shelf;
 }
-function begin() {
+function begin(covered=false) {
   const snapshot = { source:document.createElement('canvas'), width:374, height:561,
     displayBounds:{ left:8, top:48, width:374, height:561 } };
   overlay = document.createElement('div'); overlay.className='ihr-reader-return-page'; overlay.append(snapshot.source);
   document.body.append(overlay);
   const handoff=vi.fn(() => {
     expect(overlay.isConnected).toBe(true);
+    if (covered && !calls.views.length) {
+      expect(calls.scenes[0].flush).toHaveBeenCalled();
+      expect(container.querySelector('.ihr-spine').classList.contains('is-away')).toBe(false);
+      return;
+    }
     expect(calls.views.at(-1).setPageSnapshot).toHaveBeenCalledWith(snapshot);
     expect(calls.views.at(-1).alignToPage).toHaveBeenCalledWith(snapshot.displayBounds);
   });
   let settled=false;
   // Same ownership as app.js: its finally removes the still page when this
   // promise resolves. Before the fix a missing cold slot resolved false here.
-  const result=shelf.returnToShelf(book.id,{ book, pageSnapshot:snapshot, onPageReady:handoff })
+  const result=shelf.returnToShelf(book.id,{ book, ...(covered?{stillPage:overlay}:{}), pageSnapshot:snapshot, onPageReady:handoff })
     .finally(() => { settled=true; overlay.remove(); });
   return { result, handoff, settled:() => settled };
 }
@@ -88,6 +93,28 @@ afterEach(() => {
 });
 
 describe('cold return waits for its real semantic slot', () => {
+  it('reserves the cold slot on the first layout under a connected reader page', async () => {
+    vi.stubGlobal('matchMedia',() => ({ matches:false, addEventListener() {}, removeEventListener() {} }));
+    create(); const returning=begin(true);
+    await flushMicrotasks();
+    firstAnalysis.resolve(appearance); await flushMicrotasks();
+    await paintShelf();
+    await expect(returning.result).resolves.toBe(true);
+    expect(calls.scenes[0].initialAway).toEqual([true]);
+    expect(returning.handoff).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.ihr-spine').classList.contains('is-away')).toBe(false);
+  });
+
+  it('hands the cold page directly to the restored spine with reduced motion', async () => {
+    create(); const returning=begin(true);
+    await flushMicrotasks();
+    firstAnalysis.resolve(appearance); await flushMicrotasks();
+    await paintShelf();
+    await expect(returning.result).resolves.toBe(true);
+    expect(calls.views).toHaveLength(0);
+    expect(returning.handoff).toHaveBeenCalledOnce();
+  });
+
   it('keeps the still page until cover analysis AND the semantic render, then closes the real page', async () => {
     create(); const returning=begin();
     await flushMicrotasks();

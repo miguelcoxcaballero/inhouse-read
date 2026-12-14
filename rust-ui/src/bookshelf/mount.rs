@@ -58,7 +58,7 @@ pub fn shelf_mount(env:JsValue,container:JsValue,books_or_options:JsValue,maybe_
  let zoom_sound=ctx.input_callbacks.make(Stale::Undefined,{let env=env.clone();move|kind,strength|{
   call(&read(&env,"playShelfSound")?,"playShelfSound",&[&kind,&f(0.0),&strength,&f(0.0)])}});
  let zoom=call(&read(&env,"createShelfZoom")?,"createShelfZoom",&[&obj(&[("root",&root),("scroller",&scroller),("getScene",&reader("shelfScene")),
-  ("isEnabled",&zoom_enabled),("onGestureStart",&zoom_start),("onSound",&zoom_sound)])])?;
+  ("settleOnRelease",&JsValue::TRUE),("isEnabled",&zoom_enabled),("onGestureStart",&zoom_start),("onSound",&zoom_sound)])])?;
  if truthy(&trash_status){method(&root,"append",&[&trash_status,&trash_announce])?;}
  // The plant catalogue. It may answer after the shelf is gone: the original refused then, as busy.
  let adder=|name:&'static str|{let weak=weak.clone();ctx.input_callbacks.make(Stale::Busy,move|request,options|match alive(&weak){

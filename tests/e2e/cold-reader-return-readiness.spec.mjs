@@ -172,7 +172,12 @@ async function observeBeforeBack(page, bookId) {
     const deferred=new Promise(resolve => { releaseAnalysis=resolve; });
     const read=canvas => new Uint8Array(canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data);
     const equal=(a,b) => Boolean(a && b && a.length===b.length && a.every((value,index) => value===b[index]));
-    const addPhase=value => { if (value && !state.phases.includes(value)) state.phases.push(value); };
+    const milestones={};
+    const addPhase=value => {
+      if (!value || state.phases.includes(value)) return;
+      state.phases.push(value);
+      milestones[value]=performance.now();
+    };
     const addProgress=value => { if (value != null && value !== '' && Number.isFinite(Number(value))) state.progress.push(Number(value)); };
     const originalAppend=Element.prototype.append;
     Element.prototype.append=function (...nodes) {
@@ -246,7 +251,8 @@ async function observeBeforeBack(page, bookId) {
       get analysisCalls() { return state.analysisCalls; },
       holdAnalysis:async () => { state.analysisCalls++; await deferred; },
       heldFacts,
-      release() { state.armed=false;state.released=true;releaseAnalysis(); },
+      timing() { return {clicked:state.clickedAt,...milestones,ended:state.endedAt}; },
+      release() { milestones.released=performance.now();state.armed=false;state.released=true;releaseAnalysis(); },
       finish() {
         sample(observer.takeRecords()); stopped=true;cancelAnimationFrame(frame);observer.disconnect();
         Element.prototype.append=originalAppend; for(const restore of restores)restore();document.removeEventListener('click',click,true);
@@ -304,9 +310,9 @@ for (const notified of [false,true]) test('a cold native import retains its real
   },{timeout:20_000}).toBe(true);
   const before=await storedFixture(page);
   expect(before.bytes).toEqual(bytes);expect(before.words).toBe(4);expect(before.hasSavedAppearance).toBe(false);
-  // A notified cold open starts the reader before constructing any room.
-  // Legacy shells keep their boot room. Neither may give the book a slot yet.
-  await expect(page.locator('.ihr-bookshelf')).toHaveCount(notified ? 0 : 1);
+  // Both inbox protocols must open the reader before constructing the room.
+  await expect(page.locator('.ihr-bookshelf')).toHaveCount(0);
+  await expect(page.locator('.ihr-bookshelf-scene')).toHaveCount(0);
   await expect(page.locator('.ihr-spine')).toHaveCount(0);
   expect(instrumentedModules).toBeGreaterThan(0);
   await observeBeforeBack(page,before.id);
@@ -321,10 +327,14 @@ for (const notified of [false,true]) test('a cold native import retains its real
     await testInfo.attach('cold-return-delayed-analysis.json',{body:JSON.stringify({before,held}),contentType:'application/json'});
     expect(held).toMatchObject({analysisCalls:1,released:false,closingSeen:true,closing:true,pageLeaving:false,
       overlayAttached:true,overlayPainted:true,retainedPixels:true,sameReaderPixels:true,
-      prematureRemoval:false,handoffBeforeRelease:false,semanticSlots:0,rooms:notified ? 0 : 1,loader:notified,flyouts:0});
+      prematureRemoval:false,handoffBeforeRelease:false,semanticSlots:0,rooms:0,loader:true,flyouts:0});
     await expect(page.locator('.ihr-library-loading')).toBeHidden();
   } finally { await page.evaluate(() => window.__coldReturnProbe.release()); }
-  await expect(page.locator('body')).not.toHaveClass(/is-closing-reader/,{timeout:30_000});
+  try {
+    await expect(page.locator('body')).not.toHaveClass(/is-closing-reader/,{timeout:30_000});
+  } finally {
+    console.log('Cold return phases',JSON.stringify(await page.evaluate(()=>window.__coldReturnProbe.timing())));
+  }
   const room=page.locator('.ihr-bookshelf-scene');
   await expect(room).toHaveAttribute('data-animating','false');
   await expect(room).toHaveAttribute('data-returning-books','');

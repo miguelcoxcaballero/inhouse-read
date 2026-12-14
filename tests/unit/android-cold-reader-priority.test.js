@@ -6,9 +6,9 @@ import {initAndroidFileImports} from '../../src/js/android-file-import.js'
 vi.mock('../../src/js/rust-ui.js', () => ({requireRustUI:vi.fn()}))
 vi.mock('../../src/js/cloud-native.js', () => ({loadedCloudModule:() => null, cloudModule:vi.fn()}))
 
-function coldOpen() {
+function coldOpen(notified) {
   const bridge = {
-    hasInboxNotifications:() => true,
+    ...(notified ? {hasInboxNotifications:() => true} : {}),
     pending:() => JSON.stringify([{name:'book.pdf'}]),
     readChunk:vi.fn(), acknowledge:vi.fn()
   }
@@ -20,8 +20,8 @@ function coldOpen() {
   return {stop,onActivity,onError}
 }
 
-describe('cold Android reader priority', () => {
-  beforeEach(() => { vi.clearAllMocks() })
+describe.each([false,true])('cold Android reader priority (notifications %s)', notified => {
+  beforeEach(() => { vi.resetAllMocks() })
 
   it('passes the activity directly to the importer without showing the boot shelf', async () => {
     let finish
@@ -33,7 +33,7 @@ describe('cold Android reader priority', () => {
       stop() {}
       free() {}
     }})
-    const {stop,onActivity} = coldOpen()
+    const {stop,onActivity} = coldOpen(notified)
     await Promise.resolve()
     expect(onActivity.mock.calls).toEqual([[true]])
     finish()
@@ -43,7 +43,7 @@ describe('cold Android reader priority', () => {
 
   it('releases the shelf if loading the reader fails', async () => {
     requireRustUI.mockResolvedValueOnce(null)
-    const {stop,onActivity,onError} = coldOpen()
+    const {stop,onActivity,onError} = coldOpen(notified)
     await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
     stop()
     expect(onActivity.mock.calls).toEqual([[true],[false]])
@@ -52,7 +52,7 @@ describe('cold Android reader priority', () => {
   it('does not construct a late importer after teardown', async () => {
     const constructor = vi.fn()
     requireRustUI.mockResolvedValueOnce({RustAndroidImports:constructor})
-    const {stop,onActivity,onError} = coldOpen()
+    const {stop,onActivity,onError} = coldOpen(notified)
     stop()
     await Promise.resolve()
     expect(constructor).not.toHaveBeenCalled()

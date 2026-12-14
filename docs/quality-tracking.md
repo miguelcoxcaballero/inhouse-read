@@ -848,3 +848,45 @@ Se conservó la espera no bloqueante. Con la cámara parada, WebGL coloca una ma
 La tarea más larga pasó de 39 945 a 752 ms frente a la iteración sin marca. Persisten tareas largas y el detalle final tardó unos 39 s bajo SwiftShader. La marca deja el hilo disponible entre consultas, sin garantizar la velocidad de presentación del dispositivo. Las marcas de la cámara miden la actualización del estado, no la llegada física de los píxeles. Falta medir el percentil 99 en hardware.
 
 En la compilación final pasaron cinco recorridos de Chromium sin reintentos. Se cubrieron dos importaciones Android, el selector en frío (844 ms), el zoom y desplazamiento de PDF y la vuelta desde PDF adaptativo.
+
+## 1.9.49 · Cambio de dirección tras ampliar y apertura desde Android
+
+La web pública de 1.9.48 pasó la verificación de PDF y EPUB en el trabajo 49202768153. En la prueba pública de zoom, la segunda entrada tardó 120 ms en reflejarse en el estado de la cámara. En la suite general fallaron el fin del gesto con dos lámparas (151363941801) y las dos vueltas en frío (151363941858). Sin notificaciones, la página tardó 9223 y 9658 ms. Con ellas, el cierre superó 30 s. Se mantienen los límites y la comprobación de cada fase.
+
+### Gestos consecutivos
+
+Se separó el fin del gesto del trabajo de detalle. Los candidatos que sobreviven a una interrupción conservan su identidad. Si el objetivo sigue siendo el mismo, se vuelve a esperar a la GPU sin bloquear la entrada y sin crear otro modelo. Si cambia, Rust vuelve a validar el destino. Se espaciaron las consultas con la GPU ocupada hasta 128 ms. Una sala que solo tiene lámparas no inicia la espera de texturas de libros.
+
+Para reproducir, usar una compilación pública local, el mismo navegador y la misma CPU. Repetir en 0a2304e con el guion de medición del candidato y cambiar PERF_OUT. La tercera pulsación llega tras emitir la primera marca de GPU. Las medidas de posición registran la cámara en la página. La presentación física y el gasto energético siguen NV.
+
+```sh
+PERF_SPEC=release PERF_REVERSE=1 PERF_BOOKS=12 PERF_THROTTLE=4 PERF_DPR=3 PERF_PORT=4518 PERF_DIST="$PWD/dist" PERF_OUT=/tmp/reverse.json npx playwright test -c scripts/perf/scene-frame.config.mjs -g 'pinch release'
+```
+
+### Android con la aplicación cerrada
+
+Una bandeja con archivo confirmado activa el lector en los dos protocolos. La espera de una portada no debe competir con la apertura del documento. En el regreso, la página del lector cubre la primera composición y el lomo se reserva desde el primer diseño. La prueba del hueco falló antes del cambio de Rust y pasó después.
+
+En Chromium con puente simulado pasaron las dos importaciones con comprobación de bytes y los dos regresos con el análisis retenido. Primera página sin avisos en 1247 ms y con avisos en 901 ms. Del clic de salida al final registrado transcurrieron 25,36 y 20,91 s respectivamente, incluidos 374 y 452 ms de retención deliberada. Se conservó la página original y se verificaron las cinco fases. El cierre continúa lento en renderizado por software. Transcurrieron 13,53 y 9,23 s desde el clic hasta comenzar el zoom de salida. Estas mediciones sirven para localizar el atasco y no representan el rendimiento de un teléfono.
+
+```sh
+npx playwright test tests/e2e/cold-reader-return-readiness.spec.mjs tests/e2e/android-file-import.spec.mjs -g 'app cerrada|a cold native' --workers=1 --retries=0
+```
+
+### Espera de un fotograma tras levantar el dedo
+
+En el candidato intermedio, el tercer gesto actualizó la posición de la cámara 3 ms después del movimiento y dejó la imagen exacta en el compositor. Tras levantar el dedo, el indicador de movimiento tardó 37 802 ms en apagarse. La tarea larga máxima fue de 698 ms. Sin velocidad y dentro de los límites, el controlador seguía pidiendo otro fotograma a Chromium para concluir. En la prueba unitaria sin entrega de fotogramas quedó una solicitud pendiente.
+
+El montaje de la estantería ahora activa el cierre inmediato de un gesto ya presentado, dentro de los límites y sin inercia. Si hay un movimiento aún sin pintar, velocidad residual o exceso de desplazamiento, se conserva el reloj de animación. Se añadieron pruebas de una nueva pulsación tras ampliar, de una pausa sin fotogramas y de la última muestra aún pendiente. Se mantienen la comparación diferencial del controlador con la opción por defecto y las pruebas de liberación de recursos.
+
+| Chromium móvil simulado, CPU ×4, DPR 3 | Primer pan desde pulsación | Último gesto hasta estado de reposo | Último gesto hasta detalle final | Tarea máxima |
+| --- | ---: | ---: | ---: | ---: |
+| 1.9.48 publicada, compilación local | 161 ms | 97 ms | 27 098 ms | 1095 ms |
+| Intermedia, con reanudación de GPU y espera de fotograma | 50 ms | 37 802 ms | 41 502 ms | 698 ms |
+| 1.9.49, compilación pública local 61a74c5a01ce | 65 ms | 19 ms | 31 389 ms | 797 ms |
+
+Un recorrido por fila. La pausa extrema correspondió al candidato intermedio. Frente a la referencia, la última fila entregó antes el estado de reposo, pero tardó 4291 ms más en completar texturas con SwiftShader. La variación de los tiempos impide extrapolar a otros equipos. El cambio de dirección en la última fila actualizó la posición en 5 ms desde el evento de movimiento. El lienzo sostuvo 1170 × 2349 en todas las muestras, se crearon los mismos 12 modelos de detalle y la captura final coincidió píxel por píxel con 1.9.48. Se emitieron dos marcas de GPU frente a una en la referencia. La segunda marca requirió esperar trabajo real pendiente. Las diez notas globales, el percentil 99 físico y la autonomía permanecen NV.
+
+Los siete recorridos de zoom en Chromium pasaron antes del ajuste del controlador. Después pasaron las 15 pruebas del controlador y el recorrido con cambio de dirección. Se conservan las pruebas de inercia, límites y gestos interrumpidos.
+
+La selección conjunta final de 30 archivos pasó con 326 pruebas, incluidas las de sincronización de física de sala, importación y ciclo de vida del lector.

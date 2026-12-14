@@ -1093,14 +1093,19 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   // Texture uploads can synchronously drain all previous native room draws.
   // Ask WebGL for completion without waiting on the input thread. A missing
   // fence, lost context or failed poll falls back to the ordinary paint.
+  // A cancelled GPU wait does not cancel the decoded candidates. Remember
+  // their identities so the next settled projection also guards their upload.
+  let uncommitted = new WeakSet(), resumeUpload = false;
   let uploadFence = null;
   function releaseUploadFence() {
     if (!uploadFence) return;
+    clearTimeout(qualityPaintTimer); qualityPaintTimer = 0;
     uploadFence.gl.deleteSync(uploadFence.sync);
     uploadFence = null;
   }
   function cancelInspectionWork() {
     releaseUploadFence();
+    resumeUpload = false;
     if (!settleTimer && !preparationTimer && !qualityQueue.size) return;
     clearTimeout(settleTimer); settleTimer = 0;
     clearTimeout(preparationTimer); preparationTimer = 0;
@@ -1116,20 +1121,25 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if (entry?.model?.visible && !entry.replacement && !entry.plantQuality) {
       censusStale = true;
       rust.scene_prepare_quality(entry,qualityHost);
+      const pending = entry.plantQuality || entry.replacement;
+      if (pending) uncommitted.add(pending);
     }
     if (qualityQueue.size) preparationTimer = setTimeout(prepareNext,0);
-    else {
-      const gl = renderer.getContext?.();
-      const sync = gl?.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-      if (sync) {
-        uploadFence = {gl,sync,created:performance.now()};
-        gl.flush();
-      }
-      qualityReady();
-    }
+    else waitForUpload();
+  }
+  function waitForUpload() {
+    preparationTimer = 0;
+    resumeUpload = false;
+    const gl = renderer.getContext?.();
+    const sync = gl?.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if (sync) {
+      uploadFence = {gl,sync,created:performance.now(),interval:8};
+      gl.flush();
+    } else uncommitted = new WeakSet();
+    qualityReady();
   }
   function qualityReady() {
-    if (qualityQueue.size) return; // The final slice joins outstanding decodes below.
+    if (qualityQueue.size || resumeUpload) return; // The final slice joins outstanding decodes below.
     if (settleTimer) { inspectionQualityDirty = true; return; }
     if (disposed) return;
     if (!batchQuality) { invalidate(true,true); return; }
@@ -1138,10 +1148,13 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       const {gl,sync,created} = uploadFence;
       if (canPresent() && !sceneView.moving && performance.now()-created < 60_000 &&
           gl.clientWaitSync(sync,0,0) === gl.TIMEOUT_EXPIRED) {
-        qualityPaintTimer = setTimeout(qualityReady,16);
+        // Keep fast GPUs responsive without polling a backlogged one at 60 Hz.
+        uploadFence.interval = Math.min(128,uploadFence.interval*2);
+        qualityPaintTimer = setTimeout(qualityReady,uploadFence.interval);
         return;
       }
       releaseUploadFence();
+      uncommitted = new WeakSet();
     }
     const delay = rust.scene_quality_delay(bookEntries,qualityPaintState,sceneView.moving,performance.now());
     if (delay > 0) qualityPaintTimer = setTimeout(qualityReady,delay);
@@ -1500,7 +1513,10 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
         const overview = live[at + 67] === 1, resolution = live[at + 68];
         // Include the return to 1x. Existing candidates still go through Rust
         // immediately so stale decodes cannot replace a newer target.
-        if (batchQuality && entry.model && !entry.replacement && !entry.plantQuality &&
+        if (uncommitted.has(entry.plantQuality || entry.replacement) &&
+            entry.overview === overview && entry.inspectionResolution === resolution) {
+          resumeUpload = true;
+        } else if (batchQuality && entry.model && !entry.replacement && !entry.plantQuality &&
             (resolution || entry.model.userData.inspectionResolution) && usesScreenDensity()) {
           entry.overview = overview;
           entry.inspectionResolution = resolution;
@@ -2200,7 +2216,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if (programsReady()) invalidate(false); else programsPoll = setTimeout(pollPrograms, 10);
   }
 
-  function draw(now = performance.now(), force = false, rebaseInspection = false, settlingInspection = false) {
+  function draw(now = performance.now(), force = false, rebaseInspection = false, settledPose = null) {
     pointerHit = null;
     // A frame nobody scheduled follows an event (a layout, a return, a drop, a flush).
     if (!raf) censusStale = true;
@@ -2251,13 +2267,18 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     const finishedInsertions = [];
     const { moving, shelfMoving, localMoving } = updateEntries(scroll, zoom, now, finishedInsertions);
     if (qualityQueue.size) preparationTimer = setTimeout(prepareNext,0);
+    else if (resumeUpload) preparationTimer = setTimeout(waitForUpload,0);
     const finishedDrops = [];
     const trashMoving = updateTrash(now, finishedDrops);
     // The opaque reader page masks layout preparation. Retain the dirty
     // room until its hidden return slot and the same 3D page are both ready.
     // Also skip the redundant intermediate paint of the same finger pose.
-    const retainPose = settlingInspection && qualityQueue.size && !moving && !furnitureMoving &&
+    const retainPose = (settledPose === 'room' || (resumeUpload && settledPose === 'snapshot')) && preparationTimer && !moving && !furnitureMoving &&
       !trashMoving && !shelfMoving && !finishedInsertions.length && !finishedDrops.length;
+    if (retainPose && inspectionSnapshotVisible) {
+      showData('inspectionMoving','false');
+      showData('animating','true');
+    }
     if (paintHeld || retainPose) {
       drawPending = true;
       unpainted.push(...finishedInsertions, ...finishedDrops);
@@ -2503,7 +2524,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // How the frame ends, in one call (rust-ui/src/scene_frame.rs): 1 animating, 2 the scene moves,
     // 4 this device's own scene moves, 8 the room is quiet, 16 an inspection gesture moves the view.
     const plan = sceneView.framePlan((moving ? 1 : 0) | (trashMoving ? 2 : 0) | (localMoving ? 4 : 0) | (busy ? 8 : 0));
-    showData('animating', String(Boolean(plan & 1 || qualityQueue.size)));
+    showData('animating', String(Boolean(plan & 1 || preparationTimer)));
     lastSceneMoving = Boolean(plan & 2); lastLocalSceneMoving = Boolean(plan & 4);
     if (settleBooks && physicsReady && !roomMotion.active(now) && plan & 8) {
       const saved = bookGravity.snapshot();
@@ -2825,13 +2846,17 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       const changed = sceneView.setInspection(view.zoom, view.panX, view.panY, Boolean(moving));
       if (pageSuspended || document.visibilityState === 'hidden') { drawPending = true; return getInspectionView(); }
       if (wasMoving && !moving && !changed && renderNow && previousZoom > 1 && batchQuality &&
-          usesScreenDensity() && !raf && !drawPending && !inspectionSnapshotVisible) {
+          usesScreenDensity() && !raf && !drawPending && !inspectionSnapshotVisible &&
+          bookEntries.some(entry => entry.kind !== 'lamp')) {
+        // This exact pose is already visible. Texture refinement has its own
+        // lifetime. A room with only lights has no deferred textures at all.
+        showData('inspectionMoving','false');
         showData('animating','true');
         settleTimer = setTimeout(() => {
           settleTimer = 0;
           shelfSnapshotDirty = true;
           if (!raf && !pageSuspended && document.visibilityState !== 'hidden' && canPresent() && !paintHeld) {
-            draw(performance.now(),false,false,true);
+            draw(performance.now(),false,false,'room');
           } else invalidate(false);
         },160);
         return getInspectionView();
@@ -2846,7 +2871,12 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
         return getInspectionView();
       }
       shelfSnapshotDirty = true;
-      if (renderNow) { drawNow(undefined, moving && previousZoom > 1 && sceneView.zoom === previousZoom); }
+      if (renderNow && wasMoving && !moving && !changed && inspectionSnapshotVisible &&
+          !raf && !inspectionEntryUpdates.size && previousZoom > 1 && usesScreenDensity()) {
+        // The compositor already displays this exact camera position at native
+        // density. Avoid submitting that room twice when a GPU wait resumes.
+        draw(performance.now(),false,false,'snapshot');
+      } else if (renderNow) { drawNow(undefined, moving && previousZoom > 1 && sceneView.zoom === previousZoom); }
       else invalidate(false);
       return getInspectionView();
     },

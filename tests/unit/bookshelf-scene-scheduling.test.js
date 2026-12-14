@@ -125,6 +125,8 @@ describe('shelf presentation and synchronous projection scheduling',() => {
       const move=()=>{shelf.beginInspectionGesture();shelf.setInspectionView(pose,{moving:true,renderNow:true})}
       const release=()=>shelf.setInspectionView(pose,{renderNow:true})
       move();release()
+      expect(shelf.canvas.dataset.inspectionMoving).toBe('false')
+      expect(shelf.canvas.dataset.animating).toBe('true')
       expect(gpu.decodes).toHaveLength(0)
       vi.advanceTimersByTime(70)
       pose.panX=40;move()
@@ -172,6 +174,14 @@ describe('shelf presentation and synchronous projection scheduling',() => {
       expect(shelf.canvas.dataset.highResolutionBooks).toBe('0')
       shelf.setInspectionView({...pose,panX:40},{renderNow:true})
       vi.advanceTimersByTime(200);drain()
+      expect(gl.fenceSync).toHaveBeenCalledTimes(2)
+      expect(shelf.canvas.dataset.highResolutionBooks).toBe('0')
+      const checks=gl.clientWaitSync.mock.calls.length
+      vi.advanceTimersByTime(1000);drain()
+      expect(gl.clientWaitSync.mock.calls.length-checks).toBeLessThan(15)
+      gl.clientWaitSync.mockReturnValue(1)
+      vi.advanceTimersByTime(150);drain()
+      expect(gl.deleteSync).toHaveBeenCalledTimes(2)
       expect(shelf.canvas.dataset.highResolutionBooks).toBe('3')
     } finally {delete gpu.renderer.getContext;delete gpu.renderer.isWebGLRenderer;vi.useRealTimers()}
   })

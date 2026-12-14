@@ -147,6 +147,13 @@ async fn return_to_shelf(ctx:Rc<Ctx>,book_id:JsValue,options:JsValue)->R<JsValue
   if ctx.st("returningBookId")==wanted{set_returning_book(&ctx,&null())?;}
   return Ok(JsValue::FALSE);
  }
+ // A cold reader had no shelf when the app reserved the returning book.
+ // Mark its slot before the first layout, while the same reader page covers
+ // the room. Otherwise the first frame paints the spine and the next erases it.
+ let still=get(&options,"stillPage");
+ if !ctx.st_true("appearancesReady")&&absent(&ctx.scene())&&truthy(&still)&&is_connected(&still){
+  set_returning_book(&ctx,&book_id)?;
+ }
  if (!ctx.st_true("appearancesReady")||!map_has(&ctx.st("itemsById"),&wanted))&&!truthy(&settle(wait_for_return_slot(&ctx,&book_id)?).await?){return Ok(JsValue::FALSE);}
  method_opt(&ctx.scene(),"setModalBackgroundDeferred",&[&null(),&obj(&[("resumeHidden",&JsValue::TRUE)])])?;
  let item=map_get(&ctx.st("itemsById"),&wanted);
@@ -181,7 +188,6 @@ async fn return_to_shelf(ctx:Rc<Ctx>,book_id:JsValue,options:JsValue)->R<JsValue
  // The reader keeps its page over the shelf until the resting spine is painted.
  // A 1 ms motion still needs a full 3D book, framebuffer and several frames.
  // Keep the normal handoff when no connected page covers the transition.
- let still=get(&options,"stillPage");
  if truthy(&still) && is_connected(&still) && ctx.st("returningBookId")==wanted && prefers_reduced_motion() {
   method(&ctx.legacy_value("returnViews"),"clear",&[])?;
   set_returning_book(&ctx,&null())?;

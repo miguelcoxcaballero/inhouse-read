@@ -43,7 +43,7 @@ struct State{
  sound_zoom:f64,sound_at:f64,
 }
 struct Zoom{
- root:JsValue,scroller:JsValue,get_scene:JsValue,is_enabled:JsValue,on_gesture_start:JsValue,on_sound:JsValue,reduced:JsValue,
+ root:JsValue,scroller:JsValue,get_scene:JsValue,is_enabled:JsValue,on_gesture_start:JsValue,on_sound:JsValue,reduced:JsValue,settle_on_release:bool,
  state:RefCell<State>,listeners:RefCell<Vec<Listener>>,me:RefCell<Weak<Zoom>>,
 }
 fn same_point(a:f64,b:f64)->bool{a==b||(a.is_nan()&&b.is_nan())}
@@ -249,6 +249,15 @@ impl Zoom{
   if hypot(nx-gx,ny-gy)>3.0{self.state.borrow_mut().suppress_click=true;}
   self.schedule()?;self.consume(event)
  }
+ // A stationary pose already delivered to the compositor needs no more
+ // animation frames. The GPU can withhold RAF for seconds during uploads.
+ // Pending moves, momentum and edge springs still use the ordinary clock.
+ fn settled_pose(&self)->Result<bool,JsValue>{
+  if !self.settle_on_release||truthy(&self.state.borrow().frame){return Ok(false);}
+  let pose=self.snapshot()?;
+  let (x,y)=self.limits(pose.zoom)?;
+  Ok(pose.pan_x.abs()<=x&&pose.pan_y.abs()<=y)
+ }
  fn finish(&self,event:&JsValue)->Result<(),JsValue>{
   let id=num(&read(event,"pointerId")?);
   if !self.tracked(id){return Ok(());}
@@ -273,7 +282,8 @@ impl Zoom{
     let last=self.state.borrow().gesture.as_ref().map(|gesture|(gesture.last_time,gesture.vx,gesture.vy)).ok_or_else(null_gesture)?;
     let fresh=stamp-last.0<80.0&&!cancelled&&!truthy(&read(&self.reduced,"matches")?);
     {let mut state=self.state.borrow_mut();state.coast=Some((if fresh{last.1}else{0.0},if fresh{last.2}else{0.0}));state.gesture=None;}
-    if truthy(&read(&self.reduced,"matches")?)||cancelled{
+    let stationary=!fresh||(last.1==0.0&&last.2==0.0);
+    if truthy(&read(&self.reduced,"matches")?)||cancelled||(stationary&&self.settled_pose()?){
      self.state.borrow_mut().coast=None;self.publish(false)?;
     }else{
      let now=clock()?;self.state.borrow_mut().last_frame=now;self.schedule()?;
@@ -332,7 +342,7 @@ impl RustShelfZoom{
   let window=get(&global(),"window");
   let query=method_opt(&window,"matchMedia",&[&JsValue::from_str("(prefers-reduced-motion: reduce)")])?;
   let reduced=match query{Some(list)if truthy(&list)=>list,_=>{let fallback=Object::new();set(&fallback,"matches",&JsValue::FALSE)?;fallback.into()}};
-  let zoom=Rc::new(Zoom{root,scroller:scroller.clone(),get_scene,is_enabled,on_gesture_start,on_sound,reduced,
+  let zoom=Rc::new(Zoom{root,scroller:scroller.clone(),get_scene,is_enabled,on_gesture_start,on_sound,reduced,settle_on_release:truthy(&get(&options,"settleOnRelease")),
    state:RefCell::new(State{points:Vec::new(),gesture:None,target:JsValue::NULL,frame:zero(),frame_key:0,coast:None,last_frame:0.0,suppress_click:false,click_timer:zero(),click_key:0,destroyed:false,sound_zoom:1.0,sound_at:f64::NEG_INFINITY}),
    listeners:RefCell::new(Vec::new()),me:RefCell::new(Weak::new())});
   *zoom.me.borrow_mut()=Rc::downgrade(&zoom);

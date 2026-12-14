@@ -262,6 +262,8 @@ const scenarios = {
 };
 
 // PERF_SPEC=release PERF_BOOKS=12 PERF_DPR=3 PERF_THROTTLE=4 PERF_OUT=/tmp/release.json
+// PERF_REVERSE=1 pans back once a texture batch is queued. settleMs ends at
+// the first published stationary pose after the last lift, not GPU completion.
 // panMs includes the CDP round trip. poseMs measures the page's published position.
 test('pinch release and immediate second gesture',async({page},testInfo)=>{
   test.skip(process.env.PERF_SPEC !== 'release');
@@ -272,7 +274,12 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate',{rate:THROTTLE});
   const data=await scene.evaluate(canvas=>{
-    const report=window.releaseReport={trace:[],tasks:[]};
+    const report=window.releaseReport={trace:[],tasks:[],checks:0,fences:0};
+    const gl=WebGL2RenderingContext.prototype;
+    for (const [method,counter] of [['clientWaitSync','checks'],['fenceSync','fences']]) {
+      const original=gl[method];
+      gl[method]=function(...args) {report[counter]++;return original.apply(this,args)};
+    }
     const log=type=>{
       const d=canvas.dataset;
       report.trace.push([type,Math.round(performance.now()),d.inspectionZoom,d.inspectionPan,d.inspectionMoving,d.renderCount,d.modelCreations,d.bookQualityPending,d.highResolutionBooks,d.inspectionDirtySource,canvas.width,canvas.height,d.snapshotRenderCount,d.inspectionCacheMissReason,d.inspectionCompositorFrames]);
@@ -299,6 +306,15 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
   const panMs=performance.now()-second;
   await send('touchEnd',[],stamp+(fling ? .048 : .16));
   const releaseMs=await end;
+  const reverse=!fling && process.env.PERF_REVERSE==='1';
+  if (reverse) {
+    // Reverse after all candidates are created, before their GPU upload.
+    await page.waitForFunction(()=>window.releaseReport.fences>0);
+    const again=Date.now()/1000;
+    await send('touchStart',[point(0,x+40,y+135)],again);
+    await send('touchMove',[point(0,x,y+135)],again+.032);
+    await send('touchEnd',[],again+.16);
+  }
   const output=process.env.PERF_OUT || testInfo.outputPath('release.json');
   let report,release,pan;
   try {
@@ -311,7 +327,10 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
     const secondDown=report.trace.slice(release).find(row=>row[0]==='pointerdown');
     pan=report.trace.slice(release).find(row=>JSON.parse(row[3])[0]>=39);
     const poseMs=pan && secondDown ? pan[1]-secondDown[1] : null;
-    await writeFile(output,JSON.stringify({data,events,fling,releaseMs,panMs,poseMs,...report}));
+    const lift=report.trace.findLastIndex(row=>row[0]==='pointerup');
+    const stationary=report.trace.slice(lift+1).find(row=>row[4]==='false');
+    const settleMs=stationary && lift>=0 ? stationary[1]-report.trace[lift][1] : null;
+    await writeFile(output,JSON.stringify({data,events,fling,reverse,releaseMs,panMs,poseMs,settleMs,...report}));
   }
   expect(events).toEqual([]);
   await expect(scene).toHaveAttribute('data-inspection-zoom','2.0000');
@@ -321,7 +340,7 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
   expect(pan[6]).toBe(report.trace[release][6]);
   const finalPan=JSON.parse(report.trace.at(-1)[3])[0];
   if (fling) expect(finalPan).toBeGreaterThan(40);
-  else expect(finalPan).toBeCloseTo(40);
+  else expect(finalPan).toBeCloseTo(reverse ? 0 : 40);
   expect(report.trace.every(row=>row[10]>=data[0] && row[11]>=data[1])).toBe(true);
 });
 
