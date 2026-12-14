@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {plantGeometrySpec,lampGeometrySpec} from './decor-geometry-spec.js';
 import {projectPlantFoliage} from './foliage-projection.js';
 import { configureNativeRendererSize } from './native-renderer-size.js';
-import { refreshCanvasFontsAfterPaint } from './canvas-font-readiness.js';
+import { paintWithCanvasFonts } from './canvas-font-readiness.js';
 import { createBookModel, getBookRenderer, lightBookScene } from './book-model.js';
 import { bookmarkFor } from './bookshelf-layout.js';
 import { canAdoptShelfMetadata } from './shelf-metadata-records.js';
@@ -870,8 +870,13 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if (gate.held && drawPending) invalidate(false);
   }
 
-  function refreshBookFonts() {
+  function settleBookFonts(changed) {
     if (disposed) return;
+    if (!changed) {
+      // A decoded cover may be waiting only for the layout readiness signal.
+      if (startupSettle?.held && !coversPending()) releaseStartupSettle();
+      return;
+    }
     // Loading a font changes canvas pixels without changing material keys.
     // Repaint the retained models, including a quality replacement awaiting
     // its cover, without replacing the projected buttons or the room layout.
@@ -2643,8 +2648,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   window.addEventListener('pageshow', pageShown);
   document.addEventListener('visibilitychange', presentationChanged);
   updateWoodTheme();
-  draw();
-  refreshCanvasFontsAfterPaint(refreshBookFonts);
+  paintWithCanvasFonts(draw, settleBookFonts);
 
   const inspectionOut = new Float64Array(7);
   function getInspectionView() {
