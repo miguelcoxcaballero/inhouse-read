@@ -67,16 +67,26 @@ describe('Android file intent inbox', () => {
     } finally { stop() }
   })
 
-  it('rejects incomplete transfers instead of importing a corrupt book', async () => {
+  it.each([false,true])('keeps a failed Android read until a complete retry (notifications %s)', async notified => {
     const bridge = inbox()
-    bridge.readChunk.mockReturnValue('')
-    const onError = vi.fn()
-    const onFile = vi.fn()
-    const stop = initAndroidFileImports({ bridge, onFile, onError })
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
-    expect(onFile).not.toHaveBeenCalled()
-    expect(bridge.acknowledge).toHaveBeenCalledWith('book-1')
-    stop()
+    bridge.hasInboxNotifications = () => notified
+    bridge.readChunk.mockReturnValueOnce('JVA=').mockReturnValueOnce('')
+    const onError = vi.fn(), onFile = vi.fn()
+    const stop = initAndroidFileImports({bridge,onFile,onError,pollMs:10})
+    try {
+      await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce())
+      expect(onFile).not.toHaveBeenCalled()
+      expect(bridge.acknowledge).not.toHaveBeenCalled()
+      document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+      await new Promise(resolve => setTimeout(resolve,35))
+      expect(bridge.readChunk).toHaveBeenCalledTimes(2)
+      expect(onError.mock.calls[0][0].code).toBe('LOCAL_BOOK_STORAGE_FAILED')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(bridge.acknowledge).toHaveBeenCalledOnce())
+      expect(bridge.acknowledge).toHaveBeenCalledWith('book-1')
+      expect(onFile).toHaveBeenCalledOnce()
+      expect([...new Uint8Array(await onFile.mock.calls[0][0].arrayBuffer())]).toEqual([37,80,68,70,45])
+    } finally { stop() }
   })
   it('retains the native original after local storage fails, then retries after returning to the app', async () => {
     const bridge = inbox()

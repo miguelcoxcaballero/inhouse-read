@@ -47,7 +47,13 @@ async function run(init, seed) {
       const bytes = data.get(id) || new Uint8Array()
       const chunk = bytes.slice(offset, offset + (entry?.step || 2))
       switch (entry?.glitch) {
-        case 'empty': return ''
+        case 'empty':
+          // Model the Android I/O sentinel as a recoverable read error for
+          // the frozen importer. Production receives the literal wire value.
+          if (init === reference) throw Object.assign(
+            new Error('Se interrumpió la lectura del archivo. Se reintentará al volver a la aplicación.'),
+            {code:'LOCAL_BOOK_STORAGE_FAILED'})
+          return ''
         case 'garbage': return '***'
         case 'whitespace': return text(chunk).replace(/(.{2})/g, '$1 \n')
         case 'long': return text(new Uint8Array(40))

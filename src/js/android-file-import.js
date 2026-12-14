@@ -4,9 +4,10 @@ import { cloudModule, loadedCloudModule } from './cloud-native.js'
 const INBOX_EVENT = 'inhouse-android-book-inbox'
 
 function decodeChunk(text) {
-  // Coercing a missing bridge result to "null" produces valid Base64.
-  // Keep the original in the inbox for the next foreground retry.
-  if (typeof text !== 'string') {
+  // BookImportBridge returns an empty string on I/O failure. The importer
+  // only asks for bytes before EOF. Acknowledge would delete the inbox copy.
+  // Coercing a missing bridge result to "null" also produces valid Base64.
+  if (typeof text !== 'string' || text.length === 0) {
     throw Object.assign(new Error('Se interrumpió la lectura del archivo. Se reintentará al volver a la aplicación.'),
       {code:'LOCAL_BOOK_STORAGE_FAILED'})
   }
