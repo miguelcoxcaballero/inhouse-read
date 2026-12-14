@@ -95,3 +95,37 @@ describe('before the module is in memory', () => {
     expect(values.get('inhouse-read-backup-device')).toBeTruthy()
   })
 })
+
+describe('account switches before the first cloud module load', () => {
+  it.each(['sync', 'captureRoom', 'receiveSnapshot', 'poll'])('drops %s from the previous account', async method => {
+    const { LibraryBackup } = await import('../../src/js/library-backup.js')
+    const backup = new LibraryBackup({}, {})
+    const operation = vi.spyOn(ui.RustLibraryBackup.prototype, method).mockResolvedValue('unexpected')
+    try {
+      const queued = backup[method]('old', {})
+      backup.reset()
+      runtime.release()
+      await expect(queued).rejects.toThrow('cuenta')
+      expect(operation).not.toHaveBeenCalled()
+    } finally { operation.mockRestore() }
+  })
+
+  it('does not let completion of an old poll clear the new session poll', async () => {
+    const { LibraryBackup } = await import('../../src/js/library-backup.js')
+    const backup = new LibraryBackup({}, {})
+    let finish
+    const poll = vi.spyOn(ui.RustLibraryBackup.prototype, 'poll').mockImplementation(account =>
+      account === 'old' ? Promise.resolve('old') : new Promise(resolve => { finish = resolve }))
+    try {
+      const old = backup.poll('old')
+      backup.reset()
+      const current = backup.poll('new')
+      runtime.release()
+      await expect(old).rejects.toThrow('cuenta')
+      expect(backup.poll('new')).toBe(current)
+      expect(poll.mock.calls).toEqual([['new']])
+      finish('fresh')
+      await expect(current).resolves.toBe('fresh')
+    } finally { poll.mockRestore() }
+  })
+})

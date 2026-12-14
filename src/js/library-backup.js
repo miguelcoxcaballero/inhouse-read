@@ -12,6 +12,7 @@ export class LibraryBackup {
   #loading = null
   #host
   #polling = null
+  #epoch = 0
 
   constructor(library, cloud, { storage = localStorage, onSettings = () => {}, onChange = () => {}, onStatus = () => {}, onSnapshot = () => {}, onLiveApplied = () => {}, onReadingPlaces = () => {} } = {}) {
     this.#host = {
@@ -36,17 +37,36 @@ export class LibraryBackup {
       .finally(() => { this.#loading = null })
   }
 
+  // The Rust generation starts when the operation reaches the native object.
+  // Also cover the gap between a JS request and that first native call.
+  #whenReady(run) {
+    const epoch = this.#epoch
+    return this.#ready().then(native => {
+      if (epoch !== this.#epoch) throw new Error('La cuenta de Google ha cambiado.')
+      return run(native)
+    })
+  }
+
   /** The running sync, if any (the app does not start another one meanwhile). */
   get task() { return this.#native?.task ?? null }
   get device() { return this.#native?.device }
-  reset() { this.#native?.reset() }
-  sync(accountId) { return this.#native ? this.#native.sync(accountId) : this.#ready().then(native => native.sync(accountId)) }
+  reset() {
+    this.#epoch++
+    this.#polling = null
+    this.#native?.reset()
+  }
+  sync(accountId) { return this.#native ? this.#native.sync(accountId) : this.#whenReady(native => native.sync(accountId)) }
   markBookChanged(accountId, id, fields) { return this.#native?.markBookChanged(accountId, id, fields) || false }
   markSettingChanged(accountId, key) { return this.#native?.markSettingChanged(accountId, key) || false }
-  captureRoom(accountId) { return this.#ready().then(native => native.captureRoom(accountId)) }
-  receiveSnapshot(accountId, snapshot) { return this.#ready().then(native => native.receiveSnapshot(accountId, snapshot)) }
+  captureRoom(accountId) { return this.#whenReady(native => native.captureRoom(accountId)) }
+  receiveSnapshot(accountId, snapshot) { return this.#whenReady(native => native.receiveSnapshot(accountId, snapshot)) }
   drainLive(accountId) { return this.#native?.drainLive(accountId) || Promise.resolve() }
   poll(accountId) {
-    return this.#polling ||= this.#ready().then(native => native.poll(accountId)).finally(() => { this.#polling = null })
+    if (this.#polling) return this.#polling
+    const task = this.#whenReady(native => native.poll(accountId)).finally(() => {
+      if (this.#polling === task) this.#polling = null
+    })
+    this.#polling = task
+    return task
   }
 }
