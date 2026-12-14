@@ -84,6 +84,47 @@ afterEach(() => {
 });
 
 describe('shelf presentation and synchronous projection scheduling',() => {
+  it.each(['busy','ready','flush','hidden'])('keeps stepping initial physics without queuing identical rooms (%s)',end=>{
+    shelf.dispose()
+    localStorage.removeItem('inhouse-read-shelf-physics-v1')
+    vi.spyOn(Date,'now').mockImplementation(()=>clock)
+    const prototype=needRustShelf().RustSceneEntryFrame.prototype
+    const settle=prototype.settled
+    let ticks=0
+    vi.spyOn(prototype,'settled').mockImplementation(function(...args) {
+      const state=settle.apply(this,args)
+      return ++ticks<5 ? state|3 : state
+    })
+    vi.stubGlobal('innerWidth',390)
+    const gl={SYNC_GPU_COMMANDS_COMPLETE:1,TIMEOUT_EXPIRED:2,
+      fenceSync:vi.fn(()=>({})),clientWaitSync:vi.fn(()=>end==='ready'?3:2),deleteSync:vi.fn()}
+    gpu.renderer.isWebGLRenderer=true
+    gpu.renderer.getContext=()=>gl
+    try {
+      const before=renders()
+      shelf=createBookshelfScene({stage,scroller,width:390,height:500,rows:[{top:20,bottom:220}],
+        entries:[{node,book:{id:'one'},style:{width:28},x:75,y:130,width:100,height:180,thickness:28}]})
+      expect(renders()).toBe(before+1)
+      expect(gl.fenceSync).toHaveBeenCalledTimes(1)
+      if(end==='hidden'){
+        shelf.setPresentationActive(false)
+        expect(gl.deleteSync).toHaveBeenCalledTimes(1)
+        shelf.setPresentationActive(true)
+      }
+      if(end==='flush') {
+        shelf.flush()
+        expect(renders()).toBe(before+2)
+      }
+      drain()
+      expect(ticks).toBeGreaterThanOrEqual(5)
+      if(end==='busy') expect(renders()-before).toBe(2)
+      else if(end==='flush') expect(renders()-before).toBe(3)
+      else expect(renders()-before).toBe(5)
+      expect(gl.deleteSync.mock.calls.length).toBe(gl.fenceSync.mock.calls.length)
+      expect(shelf.canvas.dataset.animating).toBe('false')
+    } finally { delete gpu.renderer.getContext;delete gpu.renderer.isWebGLRenderer }
+  })
+
   it('waits for complete book geometry before simulating or replacing saved poses',()=>{
     shelf.dispose();localStorage.setItem('inhouse-read-shelf-physics-v1','last complete scene');
     // The rigid bodies step inside the entry frame's native call (settle, or settled with the placing).

@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.54 — Prioridad al PDF durante el arranque
+
+Si eliges un archivo cuando la estantería todavía está preparando su primera imagen, la aplicación abre el lector antes de dibujarla. Al iniciar la biblioteca, la simulación de los libros evita acumular dibujos mientras la gráfica sigue ocupada.
+
 ## 1.9.53 — Liberar audio al terminar cada fragmento
 
 Durante la lectura en voz alta en la web, el reproductor suelta cada fragmento de audio reproducido aunque la frase siga recibiendo audio. El resaltado continúa siguiendo el reloj de salida.

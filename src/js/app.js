@@ -128,6 +128,11 @@ let deployCheck = null
 const shelfRefreshQueue = createShelfRefreshQueue({ perform:performShelfRefresh })
 const nativeImportShelfGate = createNativeImportShelfGate({
   isReaderVisible: () => !els.readerScreen.hidden,
+  setPickerActive(active) {
+    if (app.appDisposed || els.homeScreen.hidden) return
+    setShelfWorkActive(!active)
+    app.shelf?.setPresentationActive?.(!active)
+  },
   refresh: () => refreshShelf()
 })
 const cloudSync = new CloudSync(library, {
@@ -382,7 +387,9 @@ els.filePicker.addEventListener('change', () => {
   if (!file) return
   const open = () => withShell(shell => shell.app_file_picked(shellHost))
   warmSelectedPdf(file)
-  if (app.shelf) return open()
+  // The scene can exist while its first shader links are still pending.
+  // Let the reader take ownership before the first expensive GPU submission.
+  if (app.shelf && Number(els.bookshelfRoot.querySelector('.ihr-bookshelf-scene')?.dataset.renderCount)) return open()
   // A file can arrive before the shelf WASM. Start controls alongside it
   // and let the first page take precedence over building an unseen room.
   readingExperience.prefetch()

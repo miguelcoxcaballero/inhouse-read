@@ -1134,6 +1134,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   }
   // Bound outstanding pinch renders. Keep accepting new camera targets
   // while the previous native frame is on the GPU. Never wait on the CPU.
+  let startupFence = null;
+  function releaseStartupFence() {
+    if (startupFence) startupFence.gl.deleteSync(startupFence.sync);
+    startupFence = null;
+  }
   let pinchFence = null, pinchFrame = 0;
   function clearPinch() {
     if (pinchFrame) cancelAnimationFrame(pinchFrame);
@@ -2274,6 +2279,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     pointerHit = null;
     retainedProjection = false;
     // A frame nobody scheduled follows an event (a layout, a return, a drop, a flush).
+    const scheduled = Boolean(raf);
     if (!raf) censusStale = true;
     raf = 0;
     if (disposed) return;
@@ -2345,6 +2351,24 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     // What the entries hold now answers the frame's questions about them in one call (scene-entry-frame.js).
     tellHeld();
     const held = entryFrame.census(Boolean(trash?.visible)), busy = Boolean(held & 16), casters = entryFrame.counts[0];
+    // The initial solver can exceed its warm-up budget. Keep stepping it
+    // while the first full room is on the GPU. Always submit its resting
+    // pose and never hold input, remote updates or an explicit flush.
+    const initialMotion = (!shelfSnapshotRenders || startupFence) && physicsStarted && shelfMoving &&
+      !physicsInteracted && !force && !busy && !(held & 32) && !furnitureMoving && !trashMoving &&
+      !motionGesture && !arranging && !roomMotion.active(now) && !roomTransition.moving(now) &&
+      !sceneView.busy && !finishedInsertions.length && !finishedDrops.length && !unpainted.length;
+    if (startupFence) {
+      const {gl,sync,created} = startupFence;
+      if (initialMotion && scheduled && !shelfSnapshotDirty && !viewportChanged() &&
+          !entryFrame.lamp.lampsBusy(now,false) && performance.now()-created < 250 &&
+          gl.clientWaitSync(sync,0,0) === gl.TIMEOUT_EXPIRED) {
+        shadowDirty = true;
+        invalidate(false);
+        return;
+      }
+      releaseStartupFence();
+    }
     const contentDirty = shadowDirty || shelfMoving || trashMoving || casters !== shadowCasters;
     const lampRefresh = lampLighting.update(bookEntries, { scroll, viewportHeight:viewSizes[0],
       shadowDirty:contentDirty, transform:furniture.matrixWorld });
@@ -2567,6 +2591,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       // output succeeded. A flush can return while programs or paint are held.
       entryFrame.painted();
     }
+    if (initialMotion && usesScreenDensity()) {
+      const gl = renderer.getContext?.();
+      const sync = gl?.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+      if (sync) startupFence = {gl,sync,created:performance.now()};
+    }
     if (overlayInsertion) for (const entry of bookEntries) if (entry.insertion?.overlayCanvas) paintInsertionOverlay(entry);
     showData('renderCount', String(++renderCount));
     // The diagnostics that follow from the census and these numbers reach the canvas from Rust, when they change.
@@ -2707,6 +2736,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       bookGravity.pause();
       if (raf || pinchFrame || hasOngoingMotion() || settleTimer || preparationTimer || uploadFence) drawPending = true;
       clearPinch();
+      releaseStartupFence();
       cancelInspectionWork();
       releaseUnusedNativeRoomFrames();
       if (raf) cancelAnimationFrame(raf);
@@ -3323,6 +3353,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       stage.style.top = originalTop;
       if (!disposed) { projectionFrame.free(); entryFrame.free(); sceneMotionFrame.native.free(); foliageFrame.free(); gravityFrame.free(); bookGravity.free(); roomMotion.free(); roomTransition.free(); clearTimeout(motionExpiry); }
       clearPinch();
+      releaseStartupFence();
       disposed = true; modalDeferredEntry = inactiveModalEntry = null;
       cancelAnimationFrame(raf); mutations.disconnect(); themeChanges.disconnect(); returnObserver?.disconnect();
       inspectionEntryUpdates.clear();

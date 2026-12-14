@@ -5,11 +5,26 @@ import {initAndroidFileImports} from '../../src/js/android-file-import.js';
 import {readFileSync} from 'node:fs';
 
 describe('native import shelf work',()=>{
-  function setup(){
+  function setup(setPickerActive){
     let reader=false;
     const refresh=vi.fn();
-    return {refresh,setReader:value=>{reader=value;},gate:createNativeImportShelfGate({isReaderVisible:()=>reader,refresh})};
+    return {refresh,setReader:value=>{reader=value;},gate:createNativeImportShelfGate({isReaderVisible:()=>reader,refresh,setPickerActive})};
   }
+  it('pauses the first pending room until the final import finishes, even after errors',async()=>{
+    const activity=vi.fn()
+    const {gate}=setup(activity)
+    let release
+    const first=gate.duringPicker(()=>new Promise(resolve=>{release=resolve}))
+    expect(activity.mock.calls).toEqual([[true]])
+    gate.setActive(true)
+    await expect(gate.duringPicker(async()=>{throw new Error('cancelled')})).rejects.toThrow('cancelled')
+    release()
+    await first
+    expect(activity.mock.calls).toEqual([[true]])
+    gate.setActive(false)
+    expect(activity.mock.calls).toEqual([[true],[false]])
+    gate.destroy()
+  })
   it('does not defer an ordinary home or reader refresh',()=>{
     const {gate,setReader}=setup();
     expect(gate.deferRefresh()).toBe(false);setReader(true);

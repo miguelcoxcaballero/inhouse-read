@@ -993,3 +993,40 @@ Las diez evaluaciones globales y la media siguen NV. No hay medición de present
 Se invocó `_released` de las dos versiones con 32 fragmentos de 22 050 muestras Float32 para una misma frase. Tras 32 eventos de fin, las referencias desde `unit.sources` retenían 2 822 400 bytes de muestras en la referencia y cero en la candidata. Es un conteo de referencias de la cola en un modelo JavaScript. No mide la memoria total del navegador, el momento de recogida de basura ni energía. `neural-voice-player.test.js` comprueba 32 entregas, latencia simulada de 200 ms, marcas posteriores a la desconexión y parada del último fragmento aún activo. La trayectoria Android de AudioTrack permanece intacta.
 
 En las verificaciones públicas de EPUB oscuro de 1.9.46 y 1.9.51 se analizaron 203 y 235 muestras respectivamente sin detectar destellos. En la 1.9.46 el primer lomo fue visible a 4420 y 3655 ms pero el recorrido de regreso agotó los 60 s. Se conserva la incidencia para comprobarla con la sala actual.
+
+## 1.9.54 · Arranque de la sala y apertura durante la primera imagen
+
+### Línea base de zoom sostenido
+
+La ejecución 49219247269 de 1.9.52 pasó los dos regresos en frío y falló al esperar la primera página del PDF adaptable en 8 s. No llegó a producción. La rama se actualizó primero a 5293e84 para conservar la mejora de audio de 1.9.53.
+
+En el paquete local de 1.9.52, con 12 libros y gráficos por software, se midieron 102 movimientos en una sala ampliada. El 92,37 % de las 118 llamadas agrupadas por fotograma entró en 8,33 ms. Se observaron 5 tareas largas. Los 102 movimientos publicaron su desplazamiento. Desde la entrega del evento, la mediana del cambio de posición fue de 3,3 ms para las 94 reutilizaciones de píxeles y de 28,9 ms para los 8 redibujados. Los intervalos de los callbacks de animación no miden los fotogramas que entrega una pantalla física.
+
+```sh
+PERF_BOOKS=12 PERF_DPR=3 PERF_THROTTLE=4 PERF_ROUNDS=1 PERF_FRAMES=102 PERF_TRACE_PAN=1 PERF_SCENARIOS=pan PERF_OUT=/tmp/pan.json npx playwright test -c scripts/perf/scene-frame.config.mjs -g 'scene frame cost'
+```
+
+| Medida (ms) | P50 | P95 | P99 |
+| --- | ---: | ---: | ---: |
+| Trabajo de los callbacks | 1,2 | 26,5 | 59,5 |
+| Intervalo observado entre callbacks | 33,3 | 50,1 | 83,4 |
+| Entrada hasta recepción | 30,9 | 50,6 | 64,8 |
+| Entrada hasta cambio en el DOM | 34,5 | 71,3 | 88,1 |
+
+### Física de arranque
+
+Cinco aperturas del mismo perfil produjeron un único dibujo cada una. En perfiles nuevos la simulación podía agotar los 80 ms de preparación inicial y encargar otro dibujo por cada paso hasta llegar al reposo. Se sigue calculando la física a su frecuencia original. Solo durante ese arranque, si el dibujo anterior sigue pendiente en la GPU, se conserva la imagen y se agrupan las poses intermedias durante un máximo de 250 ms por dibujo. La pose final se presenta siempre. La interacción local, el movimiento compartido, el cambio de ventana y la petición explícita de dibujo tienen prioridad.
+
+Se registraron los contadores de sala con la biblioteca de 12 libros del perfil de zoom, en perfiles nuevos, después de esperar a la GPU. Dos aperturas sin limitar pasaron de 1 y 12 dibujos a 3 y 3. Con CPU limitada 4× pasaron de 9 y 12 a 4 y 4. Las cuatro capturas finales coincidieron con la imagen de referencia. Se redujo el trabajo en los casos de acumulación. No se puede inferir una mejora en todas las aperturas.
+
+### Prioridad del selector
+
+Al elegir un PDF mientras se preparaba la primera imagen, la escena ya existía y quedaba fuera de la protección para importaciones en frío. En una ejecución limitada 4×, dos tareas de 3865 y 2024 ms se interpusieron entre el evento del archivo y el lector. La inserción de la página adaptable tardó 7182 ms. Ahora se suspende el dibujo pendiente antes de cargar los controles y se mantiene la espera si aún hay otro selector o una entrega de Android. Si falla la apertura y sigue visible la biblioteca, se reanuda la sala.
+
+Al entregar el PDF ilustrado en la primera microtarea tras montar la sala, el tiempo desde el evento hasta la inserción en el DOM pasó de 7722 a 1715 ms sin limitar y de 1829 a 1445 ms con CPU limitada. En el guion con selección desde Playwright, las cuatro muestras anteriores fueron 456, 535, 7182 y 1078 ms. La candidata registró 498, 540, 1428 y 1243 ms. Estos intervalos empiezan al recibir el archivo. El propio evento llegó a veces varios segundos después del inicio, una demora aún pendiente. Las pruebas funcionales conservan el límite original.
+
+### Validación local del paquete
+
+La compilación con la mejora de audio de 1.9.53 produjo 115 archivos de caché inicial, identificador c7aa545649f0. Pasaron 496 pruebas en 39 archivos y tres recorridos de Chromium sin reintentos. Con el módulo de estantería retenido la primera página se mostró en 1365 ms y no había salas montadas. Con la sala recién montada, el PDF adaptable mostró ambas imágenes sin enviar un dibujo de la sala. Al cerrar, la estantería volvió a dibujarse con un único lomo. El recorrido de retorno adaptable con captura nativa pasó con el límite de 8 s para la página. El trabajo 151420223015 también superó ese recorrido en 1.9.53, donde la carrera no ocurre en todas las ejecuciones.
+
+Sigue pendiente comprobar esta versión en producción. Las diez evaluaciones, la media y la presentación a 120 Hz permanecen NV. No se midió energía ni se probó en dispositivos físicos. Sin publicación de APK.
