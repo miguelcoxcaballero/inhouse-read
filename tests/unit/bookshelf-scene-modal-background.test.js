@@ -104,6 +104,60 @@ const resumeModal = () => shelf.setModalBackgroundDeferred?.(null);
 
 describe('stationary room paints while a selected flyout owns its book', () => {
 
+  it.each([true, false])('projects a cold return behind the still page before its first paint (aligned=%s)', async aligned => {
+    shelf.dispose();
+    const before = gpu.renders;
+    nodes[0].classList.add('is-away','is-reader-origin');
+    document.body.classList.add('is-closing-reader');
+    try {
+      shelf = createBookshelfScene({ ...layoutData, settleBooks:false });
+      shelf.flush(); flushFrames();
+      expect(shelf.getReturnPose(nodes[0])).toBeTruthy();
+      expect(gpu.renders).toBe(before);
+      if (aligned) {
+        shelf.setPaintHeld(false);
+        shelf.flush();
+        expect(gpu.renders).toBeGreaterThan(before);
+      }
+    } finally {
+      document.body.classList.remove('is-closing-reader');
+    }
+    await Promise.resolve();
+    flushFrames();
+    expect(gpu.renders).toBeGreaterThan(before);
+    expect(bookModel(1).visible).toBe(true);
+    expect(bookModel(0)?.visible).not.toBe(true);
+    nodes[0].classList.remove('is-away','is-reader-origin');
+    shelf.flush(); flushFrames();
+    expect(bookModel(0).visible).toBe(true);
+  });
+
+  it.each([true, false])('coalesces neighbor decodes with the landing or resumes after cancellation (landed=%s)', async landed => {
+    settle();
+    nodes[0].classList.add('is-away');
+    shelf.flush(); flushFrames();
+    const before = roomRenders();
+    document.body.classList.add('is-closing-reader');
+    try {
+      bookModel(1).userData.invalidate();
+      bookModel(1).userData.invalidate();
+      flushFrames();
+      expect(shelf.flush()).toBe(false);
+      expect(roomRenders()).toBe(before);
+      if (landed) {
+        nodes[0].classList.remove('is-away');
+        shelf.flush(); flushFrames();
+        expect(roomRenders()).toBe(before + 1);
+      }
+    } finally {
+      document.body.classList.remove('is-closing-reader');
+    }
+    await Promise.resolve();
+    flushFrames();
+    expect(roomRenders()).toBe(before + 1);
+    expect(bookModel(0).visible).toBe(landed);
+  });
+
   it('retains the actual hidden Home room through direct layout refresh and resumes its latest records visibly', () => {
     const home = document.createElement('section'); home.className = 'screen';
     scroller.replaceWith(home); home.append(scroller);

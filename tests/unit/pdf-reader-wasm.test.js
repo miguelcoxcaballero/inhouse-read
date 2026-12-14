@@ -28,7 +28,7 @@ vi.mock('../../src/js/gestures.js', () => ({
 import { ReferencePdfReader } from './helpers/reference-pdf-reader.js'
 import { PdfReader } from '../../src/js/readers/pdf-reader.js'
 
-// The Rust reader is compared with the frozen JavaScript original on scripted sessions against the
+// The Rust reader is compared with the JS reference (including physical page rollback) against the
 // same fake PDF.js: every page it asks for, every raster it paints, every canvas call, every
 // record it reports and every node it leaves behind, in order.
 const rect = (left, top, width, height) => ({ left, top, width, height, right:left + width, bottom:top + height })
@@ -240,7 +240,7 @@ async function run(Reader, seed, flavour) {
 beforeEach(() => { vi.restoreAllMocks() })
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete Range.prototype.getClientRects; document.body.innerHTML = '' })
 
-it('behaves exactly like the original on one hundred and fifty scripted sessions', async () => {
+it('matches the reference and its page recovery contract on one hundred and fifty scripted sessions', async () => {
   const flavours = [{}, { slowRender:true }, { highlights:true }, { reduced:true, slowRender:true }, { noRects:true, noMatchMedia:true }, { slowOpen:true, highlights:true }, { pageFails:2 }, { long:true, slowRender:true, highlights:true }, { openFails:true }]
   const seen = { scenes:0, text:0, canvases:0, renders:0, cancels:0, snapshots:0, speech:0, staged:0, searches:0, covers:0, relocations:0, errors:0 }
   for (let seed = 1; seed <= (Number(process.env.PDF_SEEDS) || 150); seed++) {

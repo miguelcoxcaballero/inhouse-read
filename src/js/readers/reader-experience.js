@@ -1,3 +1,4 @@
+import { observePageTurn } from './page-turn-feedback.js'
 import {readerUI,rustMethods} from './rust-ui-required.js'
 import { rateLabel } from './reading-preferences.js'
 import * as runtime from './neural-runtime.js'
@@ -15,7 +16,7 @@ import { displayBookTitle } from '../book-title.js'
 const experienceKit = { title:displayBookTitle, rate:rateLabel }
 // `catalog` and `notify` are for its parts (chrome, lifecycle, voice and preference flows, actions): experience_parts.rs.
 const preferences = { ...readingPreferences, normalizeReadingPreferences:sessionPreferences }
-const kit = { experience:experienceKit, runtime, preferences, state, catalog, notify:notifyCloudSettingsChanged, ReadingVoice, NeuralVoicePicker }
+const kit = { observePageTurn, experience:experienceKit, runtime, preferences, state, catalog, notify:notifyCloudSettingsChanged, ReadingVoice, NeuralVoicePicker }
 
 export class ReaderExperience {
   get navigating() { return this.navigation.navigating }

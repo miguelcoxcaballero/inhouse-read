@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.51 — Recuperación de páginas y vuelta al estante
+
+Si falla el cambio de página de un PDF, se mantiene la página que estabas leyendo y puedes volver a intentarlo. Al cerrar un libro abierto desde Android, la estantería evita redibujar la sala detrás de la página.
+
 ## 1.9.50 — Selección de libros tras ampliar
 
 Al tocar un libro después de arrastrar la estantería ampliada, se reutilizan las posiciones ya calculadas. Si cambia el tamaño de la pantalla, se recalculan antes de seleccionar.

@@ -256,6 +256,55 @@ describe('PDF complete render reuse', () => {
     expect(container.querySelector('canvas').width).toBe(780)
   })
 
+  it.each(['load','paint'])('recovers the displayed page after a %s error and allows a retry',async failure=>{
+    await open()
+    const old=container.querySelector('canvas')
+    relocate.mockClear()
+    const problem=new Error('Failed page')
+    if (failure==='load') reader.s.doc.getPage.mockRejectedValueOnce(problem)
+    else page(2).render.mockImplementationOnce(()=>({promise:Promise.reject(problem),cancel:vi.fn()}))
+    await expect(reader.goToPage(2)).rejects.toBe(problem)
+    expect(container.querySelector('canvas')).toBe(old)
+    expect(container.getAttribute('aria-busy')).toBe('false')
+    expect(reader.currentPage).toBe(1)
+    expect(await reader.getPageSnapshot()).toMatchObject({label:'Página 1 de 4',text:'Page 1.\n'})
+    expect(relocate).not.toHaveBeenCalled()
+    await reader.goToPage(2)
+    expect(reader.currentPage).toBe(2)
+    expect(container.querySelector('.pdf-text-layer').textContent).toBe('Page 2.')
+    expect(relocate).toHaveBeenCalledExactlyOnceWith({index:1,fraction:1/3})
+  })
+
+  it('closes and reads the last complete page if navigation fails while both are waiting',async()=>{
+    await open()
+    const pending=deferred(), problem=new Error('Cannot decode page')
+    const pageRef=page(2)
+    pageRef.render.mockReturnValueOnce({promise:pending.promise,cancel:vi.fn()})
+    const navigation=reader.goToPage(2)
+    await vi.waitFor(()=>expect(pageRef.render).toHaveBeenCalledOnce())
+    const destination=reader.s.renderState.canvas
+    const outcome=Promise.allSettled([navigation,reader.getPageSnapshot(),reader.getSpeechSource()])
+    pending.reject(problem)
+    const [move,snapshot,speech]=await outcome
+    expect(move).toEqual({status:'rejected',reason:problem})
+    expect(destination.width).toBe(0)
+    expect(snapshot).toMatchObject({status:'fulfilled',value:{label:'Página 1 de 4',text:'Page 1.\n'}})
+    expect(speech).toMatchObject({status:'fulfilled',value:{text:'Page 1.'}})
+  })
+
+  it('does not roll back a newer page when an obsolete page load fails',async()=>{
+    await open()
+    const pending=deferred(), problem=new Error('Obsolete page')
+    reader.s.doc.getPage.mockReturnValueOnce(pending.promise)
+    const first=reader.goToPage(2)
+    await reader.goToPage(3)
+    pending.reject(problem)
+    await expect(first).rejects.toBe(problem)
+    expect(reader.currentPage).toBe(3)
+    expect(container.getAttribute('aria-busy')).toBe('false')
+    expect(await reader.getPageSnapshot()).toMatchObject({label:'Página 3 de 4',text:'Page 3.\n'})
+  })
+
   it('does not consider a cancelled render a completed reusable page', async () => {
     await open()
     const cancelled = Object.assign(new Error('Cancelled'), { name:'RenderingCancelledException' })

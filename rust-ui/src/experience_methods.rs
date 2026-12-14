@@ -57,7 +57,13 @@ pub fn experience_method(host: JsValue, name: &str, args: Array, kit: JsValue, u
         // jump(place, target): queueNavigation(current => this.actions.jump(place, target, current))
         "jump" => method(&host, "queueNavigation", &[bound(&ui, "reader_experience_jump_step", &[&host, &a(0), &a(1)])?.as_ref()]),
         // step(direction): consult another page without moving the independent audible cursor.
-        "step" => method(&host, "queueNavigation", &[bound(&ui, "reader_experience_step", &[&host, &a(0), &ui])?.as_ref()]),
+        "step" => {
+            let turn = method(&host, "queueNavigation", &[bound(&ui, "reader_experience_step", &[&host, &a(0), &ui])?.as_ref()])?;
+            // Toolbar and audio controls are event handlers. Report a failed
+            // turn to the reader without changing its promise for callers.
+            crate::host::method_opt(&kit, "observePageTurn", &[&turn])?;
+            Ok(turn)
+        }
         "queueNavigation" => reader_experience_queue(&host, &a(0), &ui),
         // returnToReading(index = 0)
         "returnToReading" => reader_experience_return(&host, &or(a(0), || Ok(JsValue::from_f64(0.0)))?, &ui),

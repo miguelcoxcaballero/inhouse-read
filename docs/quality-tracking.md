@@ -927,3 +927,25 @@ La candidata pasó dos selecciones solapadas de 328 y 236 pruebas. La segunda in
 En la web pública de 1.9.49 se midieron 112 ms hasta el primer pan y 28 ms hasta el fin del gesto de inversión. Los 12 libros llegaron a alta resolución tras 30 614 ms, con una tarea máxima de 813 ms. El lienzo se mantuvo en 1170 × 2349 y la captura final coincidió con la compilación local.
 
 Los tres recorridos en Chromium de la compilación final pasaron sin reintentos. Se comprobó el zoom táctil con selección de libro, la densidad durante el gesto y el desplazamiento entre zonas de una estantería iluminada.
+
+## 1.9.51 · Volver al estante en frío y recuperar la página visible
+
+### Regresión en la publicación anterior
+
+La publicación 49214585543 de 1.9.50 falló en los regresos en frío de Chromium. En un caso, el clic ocurrió a los 1197 ms y el cierre lógico a los 29 197 ms. El navegador no confirmó la retirada de la clase dentro de los 30 s. La web siguió en 1.9.49. No se amplió el umbral ni se quitó ninguna fase.
+
+En la carga en frío, la sala aún no existía cuando se pidió mantener el dibujo en espera. Además, las portadas vecinas podían terminar de prepararse durante el vuelo. Ahora se calculan las posiciones detrás de la página retenida y se espera a la alineación para dibujar el fondo. Las notificaciones de calidad se agrupan con la llegada del libro. Si el cierre se interrumpe, la limpieza del lector también libera la espera. Los cambios de geometría siguen invalidando la sala.
+
+Una traza local instrumentada del caso sin notificaciones, con análisis de portada retenido y gráficos por software, pasó de cinco dibujos de la sala a dos, uno al presentar la página alineada y otro al restaurar el lomo. El intervalo entre clic y fin lógico bajó de 27 538 a 20 134 ms. La mayor tarea registrada pasó de 13 078 a 6007 ms. Otra ejecución inicial con tres dibujos ya tardaba 21 525 ms. Estas muestras muestran la variabilidad y el trabajo eliminado, no una estimación del rendimiento en Android. Sigue habiendo bloqueos graves.
+
+### Error transitorio al avanzar en PDF
+
+Antes del cambio, un fallo de carga o de pintura dejaba el lector ocupado, la posición interna adelantada y la captura y la voz ligadas al error. El lector ahora restaura la página física y sus referencias, libera el lienzo fallido y devuelve el error al llamante. Una operación antigua no puede deshacer el avance posterior. El aviso de reintento se retira al tocar, cambiar de página o cerrar. Los comandos de navegación que parten de eventos observan el rechazo.
+
+Se actualizó expresamente el modelo de referencia diferencial para representar la restauración y la espera de la página vigente. Se conservaron las 150 sesiones comparadas y se añadieron comprobaciones independientes del lienzo visible, la posición, la voz y el reintento. Pasaron 700 pruebas en 47 archivos del lector y gestos. El paquete público local generó 115 archivos de caché inicial con identificador da38fb4ff866.
+
+### Verificación de la candidata
+
+Pasaron 123 pruebas en 11 archivos de escena, incluidas la liberación por cancelación y la restauración del hueco. En Chromium pasaron los cuatro recorridos de importación y vuelta sin reintentos. Las dos primeras páginas con análisis retenido aparecieron en 1428 y 1197 ms. El cierre lógico tardó 19 240 y 19 017 ms respectivamente. En otra prueba móvil a DPR 3 se inyectó el fallo de lienzo dos veces, al avanzar con el botón y con el borde. En ambos casos se conservó el lienzo original, se mostró el aviso, se liberó el destino y el siguiente toque avanzó una página sin errores sin gestionar.
+
+La web pública queda pendiente de despliegue y verificación. Las diez evaluaciones integrales, la media y el percentil de presentación en una pantalla física de 120 Hz siguen NV. No se ha probado un móvil físico ni se ha publicado APK.

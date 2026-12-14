@@ -433,7 +433,10 @@ fn render_page(s: &JsValue, key: JsValue) -> Promise {
         }.await;
         if !live(&s, &valid)? { return drawn.map(|_| JsValue::FALSE); }
         if !drawn.as_ref().is_ok_and(truthy) {
-            if retain && drawn.is_ok() {
+            // A failed getPage or paint leaves the old canvas and text mounted
+            // just like a cancellation. Restore their location and readiness
+            // while still rejecting the current navigation with its own error.
+            if retain {
                 discard_render(&state)?;
                 set(&s, "renderState", &displayed)?;
                 set(&s, "pageNum", &get(&shown_key, "page"))?;
@@ -442,8 +445,6 @@ fn render_page(s: &JsValue, key: JsValue) -> Promise {
                     set(&s, "renderReady", &Promise::resolve(&JsValue::TRUE))?;
                 }
                 method(&get(&s, "container"), "setAttribute", &[&"aria-busy".into(), &"false".into()])?;
-            } else if retain {
-                discard_render(&state)?;
             }
             return drawn;
         }

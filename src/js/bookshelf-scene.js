@@ -843,7 +843,29 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   const coversPending = caller => bookEntries.some(entry => entry !== caller && !isDecor(entry) &&
     entry.model?.visible && entry.model.userData.coverLoaded === undefined);
   const fontsPending = () => document.fonts?.status === 'loading';
+  // A return already owns a full-size room. Let neighboring covers join the
+  // landing paint instead of stalling the flight for a second shadow pass.
+  // An interrupted flight may never land, so also release on reader cleanup.
+  let returnObserver = null, returnQuality = false, coldHold = false;
+  const closingReader = () => document.body.classList.contains('is-closing-reader');
+  function watchReturn() {
+    if (returnObserver) return;
+    returnObserver = new MutationObserver(() => {
+      if (disposed || closingReader()) return;
+      returnObserver.disconnect();
+      returnObserver = null;
+      if (coldHold) paintHeld = coldHold = false;
+      if (returnQuality || drawPending) invalidate(returnQuality, true, 'quality');
+      returnQuality = false;
+    });
+    returnObserver.observe(document.body, { attributes:true, attributeFilter:['class'] });
+  }
   function settledInvalidate(preserveInspectionOverview, source, caller = null) {
+    if (source === 'quality' && shelfSnapshotRenders && !disposed && closingReader()) {
+      returnQuality = true;
+      watchReturn();
+      return;
+    }
     const gate = startupSettle;
     if (!gate || !shelfSnapshotRenders || sceneView.busy & 9 || disposed) {
       invalidate(true, preserveInspectionOverview, source);
@@ -2587,6 +2609,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   function invalidate(dirty = true, preserveInspectionOverview = false, source = '') {
     retainedProjection = false;
     if (disposed) return;
+    if (dirty && !preserveInspectionOverview) returnQuality = false;
     if (dirty) censusStale = true;
     if (dirty && preserveInspectionOverview && sceneView.moving) {
       // A decoded quality replacement stays pending while the captured image
@@ -2759,6 +2782,13 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   window.addEventListener('pageshow', pageShown);
   document.addEventListener('visibilitychange', presentationChanged);
   updateWoodTheme();
+  // A room constructed behind the still reader page missed setPaintHeld(true)
+  // because there was no scene yet. Compute the poses for the flight, but
+  // submit only the final layout when the aligned page takes ownership.
+  if (closingReader() && bookEntries.some(entry => entry.node?.classList.contains('is-reader-origin'))) {
+    paintHeld = coldHold = true;
+    watchReturn();
+  }
   paintWithCanvasFonts(draw, settleBookFonts);
 
   const inspectionOut = new Float64Array(7);
@@ -2790,6 +2820,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       } else if (drawPending || viewportChanged()) invalidate(false);
     },
     setPaintHeld(value) {
+      coldHold = false;
       paintHeld = Boolean(value);
       if (paintHeld) { stopFrame(); }
       else if (drawPending) invalidate(false);
@@ -3252,7 +3283,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       stage.style.top = originalTop;
       if (!disposed) { projectionFrame.free(); entryFrame.free(); sceneMotionFrame.native.free(); foliageFrame.free(); gravityFrame.free(); bookGravity.free(); roomMotion.free(); roomTransition.free(); clearTimeout(motionExpiry); }
       disposed = true; modalDeferredEntry = inactiveModalEntry = null;
-      cancelAnimationFrame(raf); mutations.disconnect(); themeChanges.disconnect();
+      cancelAnimationFrame(raf); mutations.disconnect(); themeChanges.disconnect(); returnObserver?.disconnect();
       inspectionEntryUpdates.clear();
       scroller.removeEventListener('scroll', scrolled); window.removeEventListener('resize', invalidate);
       document.removeEventListener('visibilitychange', presentationChanged);

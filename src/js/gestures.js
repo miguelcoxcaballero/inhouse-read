@@ -1,3 +1,4 @@
+import { observePageTurn } from './readers/page-turn-feedback.js'
 import { readerUI } from './readers/rust-ui-required.js'
 
 // Shared reader gestures. Native scrolling and text selection retain ownership
@@ -15,7 +16,11 @@ export function classifySwipe({ dx, dy, durationMs, velocityX = 0 }) {
 
 /** Returns a detach function, including pending taps and animation frames. */
 export function attachSwipeNavigation(el, options = {}) {
-  let navigation = new (readerUI().RustSwipeNavigation)(el, options)
+  const turn = callback => typeof callback === 'function'
+    ? (...args) => observePageTurn(callback(...args),el) : callback
+  let navigation = new (readerUI().RustSwipeNavigation)(el, {
+    ...options, onNext:turn(options.onNext), onPrev:turn(options.onPrev)
+  })
   return () => {
     if (!navigation) return
     const finished = navigation

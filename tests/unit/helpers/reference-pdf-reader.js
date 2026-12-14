@@ -1,4 +1,5 @@
-// Frozen original of src/js/readers/pdf-reader.js before its logic moved to Rust (tests only).
+// Original JS reader before the Rust port (tests only). The physical page
+// load error branch below models the revised rollback contract separately.
 // Lector de PDF sobre PDF.js. Renderiza página a página en un <canvas>,
 // con una capa de texto seleccionable encima, y expone gestos táctiles
 // (swipe, tap en los bordes, doble-tap para zoom) pensados para móvil.
@@ -389,13 +390,32 @@ export class ReferencePdfReader {
     const token = ++this.#renderToken
     this.#container.setAttribute('aria-busy', 'true')
     this.#invalidateStagedSpeech()
+    const prior = this.#renderState?.rollback ?? this.#renderState
+    const canRestore = this.#preferences.pdfMode !== 'text' && prior?.complete &&
+      prior.key.doc === this.#doc && prior.key.page !== this.#pageNum && !this.#pageWrap.hidden
     this.#cancelRender(this.#renderState)
-    this.#releaseOriginal(this.#renderState)
+    if (!canRestore) this.#releaseOriginal(prior)
     const state = this.#renderState = {
       pageWrap:this.#pageWrap, canvas:this.#canvas, textLayerEl:this.#textLayerEl, reflow:this.#reflow, key
     }
-    const page = await this.#doc.getPage(this.#pageNum)
+    if (canRestore) state.rollback = prior
+    let page
+    try {
+      page = await this.#doc.getPage(this.#pageNum)
+    } catch (error) {
+      // A failed load cannot navigate away from the last readable page.
+      // Keep the exception visible to the initiating navigation.
+      if (canRestore && token === this.#renderToken) {
+        this.#renderState = prior
+        this.#pageNum = prior.key.page
+        this.#renderRequest = null
+        this.#renderReady = Promise.resolve(true)
+        this.#container.setAttribute('aria-busy', 'false')
+      }
+      throw error
+    }
     if (token !== this.#renderToken) return false
+    if (canRestore) { delete state.rollback; this.#releaseOriginal(prior) }
     const rendered = await this.#drawPage(page, state, () => token === this.#renderToken && Boolean(this.#doc))
     if (!rendered) return false
     this.#useRenderedPage(state)
@@ -586,7 +606,10 @@ export class ReferencePdfReader {
   async getSpeechSource({ completeSentences = false } = {}) {
     if (!this.#doc) return null
     let pending
-    do { pending = this.#renderReady; await pending } while (this.#doc && pending !== this.#renderReady)
+    do {
+      pending = this.#renderReady
+      try { await pending } catch (error) { if (pending === this.#renderReady) throw error }
+    } while (this.#doc && pending !== this.#renderReady)
     if (!this.#doc) return null
     const pdf = this.#doc, pageNumber = this.#pageNum
     const source = this.#makeSpeechSource(pageNumber, this.#speechMap(), this.#renderState?.textLayout).source
@@ -824,7 +847,7 @@ export class ReferencePdfReader {
     let pending
     do {
       pending = this.#renderReady
-      await pending
+      try { await pending } catch (error) { if (pending === this.#renderReady) throw error }
     } while (this.#doc && pending !== this.#renderReady)
     if (!this.#doc) return null
     const textMode = this.#preferences.pdfMode === 'text'

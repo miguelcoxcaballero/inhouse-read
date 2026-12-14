@@ -45,17 +45,28 @@ pub fn pdf_speech_text(s: JsValue) -> Promise {
     })
 }
 
+/// Snapshot and speech follow the displayed render, even if a failed
+/// navigation was replaced by the last complete page while they waited.
+/// An error from the current render still belongs to the caller.
+async fn displayed_render(s: &JsValue) -> Result<JsValue, JsValue> {
+    loop {
+        let pending = get(s, "renderReady");
+        let result = settled(pending.clone()).await;
+        if !truthy(&get(s, "doc")) { return Ok(JsValue::NULL); }
+        if pending == get(s, "renderReady") {
+            result?;
+            return Ok(pending);
+        }
+    }
+}
+
 /// The page's text as the audiobook reads it, mapped onto the rendered text layer (or the reflow text) it is highlighted in.
 #[wasm_bindgen]
 pub fn pdf_speech_source(s: JsValue, options: JsValue) -> Promise {
     eager(async move {
         let options = destructure(&options)?;
         if !truthy(&get(&s, "doc")) { return Ok(JsValue::NULL); }
-        loop {
-            let pending = get(&s, "renderReady");
-            settled(pending.clone()).await?;
-            if !(truthy(&get(&s, "doc")) && pending != get(&s, "renderReady")) { break; }
-        }
+        displayed_render(&s).await?;
         if !truthy(&get(&s, "doc")) { return Ok(JsValue::NULL); }
         let (pdf, number) = (get(&s, "doc"), get(&s, "pageNum"));
         let made = crate::pdf_sources::make_source(&s, &number, &speech_map(&s)?, &get(&get(&s, "renderState"), "textLayout"))?;
@@ -387,12 +398,7 @@ pub(crate) fn snapshot(s: JsValue, options: JsValue) -> Promise {
         let reuse = truthy(&reuse_value);
         let again = |s: &JsValue| -> Result<JsValue, JsValue> { method(&get(s, "owner"), "getPageSnapshot", &[&plain(&[("reuseSettledLayout", reuse_value.clone())])?]) };
         if !truthy(&get(&s, "doc")) { return Ok(JsValue::NULL); }
-        let mut pending;
-        loop {
-            pending = get(&s, "renderReady");
-            settled(pending.clone()).await?;
-            if !(truthy(&get(&s, "doc")) && pending != get(&s, "renderReady")) { break; }
-        }
+        let pending = displayed_render(&s).await?;
         if !truthy(&get(&s, "doc")) { return Ok(JsValue::NULL); }
         let text = text_mode(&s);
         let current = |s: &JsValue| -> Result<bool, JsValue> {
