@@ -6,6 +6,9 @@ import { readerUI as ui } from '../rust-ui-required.js'
 // What a player is given when its maker gives none: the notifications and the timers.
 const defaults = { noop() {}, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: id => clearTimeout(id) }
 
+// A browser can move between both inactive states before audio resumes.
+const clockPaused = ctx => ctx?.state === 'suspended' || ctx?.state === 'interrupted'
+
 export class GaplessPlayer {
   /**
    * @param {{context:()=>BaseAudioContext|null, onStart?:(unit:number)=>void, onEnd?:(unit:number)=>void,
@@ -41,7 +44,7 @@ export class GaplessPlayer {
     if (this.#paused?.ctx !== ctx) {
       this.#detach()
       const resume = () => {
-        if (ctx.state === 'suspended' || this.#paused?.ctx !== ctx) return
+        if (clockPaused(ctx) || this.#paused?.ctx !== ctx) return
         const {tasks} = this.#paused
         this.#detach()
         if (ctx.state !== 'running' || this.getContext() !== ctx) return
@@ -60,7 +63,7 @@ export class GaplessPlayer {
     return slot.handle = this.setTimer(() => {
       if (this.units.get(task.unit) !== u) return
       const ctx = this.getContext()
-      if (ctx?.state === 'suspended' && ctx.addEventListener && ctx.removeEventListener) {
+      if (clockPaused(ctx) && ctx.addEventListener && ctx.removeEventListener) {
         this.#park(ctx, {u,time,task,slot})
         return
       }

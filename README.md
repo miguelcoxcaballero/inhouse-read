@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.42 — Reanudar la voz tras una interrupción
+
+El lector conserva el resaltado y el avance de página cuando el navegador alterna entre una pausa y una interrupción de audio. Los avisos esperan a que el reloj de audio vuelva a funcionar.
+
 ## 1.9.41 — Importaciones interrumpidas y lectura sin conexión
 
 Si Android devuelve un bloque vacío al abrir un archivo, el lector conserva la copia pendiente y vuelve a intentarlo al regresar a la app.

@@ -163,6 +163,35 @@ describe('GaplessPlayer', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it.each([
+    ['suspended', 'interrupted'],
+    ['interrupted', 'suspended']
+  ])('retains the audible timeline across %s → %s until running', (initial, next) => {
+    const marks = [], add = vi.spyOn(ctx, 'addEventListener'), remove = vi.spyOn(ctx, 'removeEventListener')
+    player.onMark = (id, offset) => marks.push([id, offset])
+    ctx.setState(initial)
+    player.schedule(1, pcm(1), 22050, { last: true, marks: [{ sample: 11025, offset: 8 }] })
+    vi.advanceTimersByTime(60000)
+    expect(vi.getTimerCount()).toBe(0)
+    ctx.setState(next)
+    vi.advanceTimersByTime(60000)
+    expect(vi.getTimerCount()).toBe(0)
+    expect([starts, marks, ends]).toEqual([[], [], []])
+    expect(add).toHaveBeenCalledTimes(1)
+    expect(remove).not.toHaveBeenCalled()
+    ctx.setState('running')
+    advance(ctx, 0.3)
+    expect(starts.map(([id]) => id)).toEqual([1])
+    expect(marks).toEqual([])
+    advance(ctx, 0.5)
+    expect(marks).toEqual([[1, 8]])
+    expect(ends).toEqual([])
+    advance(ctx, 1)
+    expect(ends.map(([id]) => id)).toEqual([1])
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('detaches suspended notifications before a stopped ID is reused', () => {
     const remove = vi.spyOn(ctx, 'removeEventListener')
     ctx.setState('suspended')
