@@ -662,3 +662,9 @@ El informe usa el mismo `commit`, una lista `critical` de incidentes graves (vac
 - En fiabilidad declarar `retries`. Cualquier fallo o reintento impide aprobar.
 
 La salida JSON identifica las ausencias en `missing`, los vetos en `vetoes` y las puntuaciones NV con `null`. Solo se devuelve código de salida cero al superar todas las condiciones. Los casos sintéticos de `tests/unit/quality-summary.test.js` comprueban la aritmética y los rechazos. No se asignan puntos al producto a partir de esas pruebas.
+
+### Ensayo descartado en 57b4402 · Muestreo de la sala
+
+En Chromium con WebGL por software el caso `native-legacy-shelf-return-contract` a 393 × 844 y DPR 2,75 falló también aislado. La aplicación ya había creado el lomo a los 4248 ms pero la consulta de visibilidad acabó fuera del plazo. En otro perfil se observaron tareas de 7517, 3890 y 3855 ms. Desactivar MSAA solo en el lienzo compartido táctil permitió completar dos recorridos con el mismo framebuffer de 1081 × 2154. En la comparación de capturas a 1081 × 2321 hubo diferencias visibles en los bordes de las plantas (MAE normalizado 0,001006).
+
+Con el comando de paneo de 1.9.36 y DPR 2,75, en orden referencia, ensayo, ensayo, referencia, el P95 de CPU de callbacks fue de 67,8 / 132,8 / 105,3 / 62,3 ms. El P99 de entrada hasta cambio del DOM fue de 340,8 / 367,6 / 256,7 / 567,8 ms. A DPR 3 ese último indicador fue de 361,5 / 424,1 / 372,2 / 272,5 ms. La mejora de apertura no justifica el coste en interacción y fidelidad visual. Se conserva el suavizado original. El bloqueo en equipos con GPU por software queda abierto.
