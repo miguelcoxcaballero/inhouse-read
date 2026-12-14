@@ -129,6 +129,37 @@ test('a finger flick coasts and a fresh touch stops it without losing the fitted
 test.describe('high density mobile display',()=>{
 test.use({deviceScaleFactor:3});
 
+test('a pinch released in one task commits before the next animation frame',async ({page})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.addInitScript(()=>{
+    localStorage.setItem('inhouse-read-shelf-view','isometric');
+    localStorage.setItem('inhouse-read-shelf-type','baggebo');
+    localStorage.setItem('inhouse-read-shelf-plants','[]');
+  });
+  await page.goto('./');
+  const scene=page.locator('.ihr-bookshelf-scene');
+  await expect(scene).toHaveAttribute('data-native-room-presentation','true');
+  await expect(scene).toHaveAttribute('data-animating','false');
+  const pose=await scene.evaluate(canvas=>{
+    const scroller=canvas.closest('.ihr-bookshelf__scroll'),bounds=canvas.getBoundingClientRect();
+    const x=bounds.left+bounds.width/2,y=bounds.top+bounds.height/2;
+    const event=(type,id,offset)=>scroller.dispatchEvent(new PointerEvent(type,{
+      bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,clientX:x+offset,clientY:y
+    }));
+    // Dispatch the complete gesture without yielding to the browser.
+    event('pointerdown',1,-50);event('pointerdown',2,50);
+    event('pointermove',1,-100);event('pointermove',2,100);
+    event('pointerup',1,-100);event('pointerup',2,100);
+    return {zoom:canvas.dataset.inspectionZoom,moving:canvas.dataset.inspectionMoving,
+      width:canvas.width,height:canvas.height,minWidth:Math.ceil(bounds.width*devicePixelRatio),
+      minHeight:Math.ceil(bounds.height*devicePixelRatio)};
+  });
+  expect(pose.zoom).toBe('2.0000');
+  expect(pose.moving).toBe('false');
+  expect(pose.width).toBeGreaterThanOrEqual(pose.minWidth);
+  expect(pose.height).toBeGreaterThanOrEqual(pose.minHeight);
+});
+
 test('zoom-in draws screen-density pixels during the gesture and after release',async ({page})=>{
   test.setTimeout(60_000);
   await page.emulateMedia({reducedMotion:'reduce'});

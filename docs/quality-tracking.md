@@ -1042,3 +1042,43 @@ La 1.9.53 pasó 9688 pruebas unitarias con 6 omitidas y las 21 del reproductor w
 ## 1.9.56 · Verificación de Chromium ante fallos de instalación
 
 En 1.9.54 la compilación y el despliegue terminaron, pero la comprobación pública 151433649731 falló con código 100 antes de iniciar Chromium. El índice de Microsoft para Ubuntu 26.04 devolvió 403. Omitir la instalación cambiaría las fuentes respecto a los ensayos anteriores. En ese caso concreto se reintenta la instalación completa con las fuentes de paquetes de Ubuntu ya configuradas y firmadas en el ejecutor de GitHub. Se retira la configuración temporal al salir. No se relajan firmas, plazos ni pruebas. Seis escenarios en `.github/scripts/test-browser-setup.sh` comprueban ejecución normal, errores ajenos, recuperación, segundo fallo y exclusión de equipos propios. La prueba usa un directorio temporal y sustitutos de los comandos. Falta observar una recuperación real durante el mismo incidente.
+
+## 1.9.57 · Soltar antes de recibir el fotograma
+
+### Entrega de la escala final
+
+Con el reloj de fotogramas detenido, dos dedos se separan de 100 a 200 píxeles y se levantan sin desplazamiento del centro. El controlador anterior devolvía zoom 1 aunque la posición pendiente ya tenía zoom 2. Al cancelar el gesto, perder la captura o soltar con movimiento reducido se publicaba la posición dos veces, una al soltar y otra cuando volvía el reloj. Los cuatro casos fallaron sobre el módulo de 1.9.54 antes del cambio. También se cubre el caso en el que solo ha llegado el fotograma intermedio.
+
+Cuando la escala pendiente difiere de la escala de la escena y el gesto termina sin inercia dentro de los límites, se cancela la muestra pendiente y se entrega el destino final. Se conserva el cálculo normal de desplazamiento a escala fija, inercia y retorno desde el borde. La cancelación y el movimiento reducido consumen la muestra una sola vez. La ruta se activa con la opción de entrega inmediata que ya usa la estantería.
+
+### Experimentos descartados
+
+Con el recorrido de 102 movimientos de 1.9.54, se alternaron control, transformación CSS simplificada, transformación simplificada y control. El P95 entre el evento y el cambio de posición en el DOM fue de 93,9 / 137,6 / 99,5 / 101,1 ms. Se descartó la simplificación por la variación en latencia. Se probó también copiar el solapamiento de la imagen y redibujar solo la franja descubierta. El P95 fue de 129,4 ms y el porcentaje de callbacks dentro de presupuesto bajó a 66,9 %. En una prueba separada, al comparar en el mismo búfer con un dibujo completo de la cámara, aparecieron diferencias de hasta 62 niveles por canal en los cuatro desplazamientos. Ninguno de estos experimentos se incluye en el producto.
+
+### Comprobación de producción anterior
+
+En 1.9.53 se abrieron y cerraron el PDF claro y el EPUB oscuro sin destellos detectados en 285 y 248 muestras de vídeo. La secuencia de zoom de 1.9.52 en la web pública pasó de cinco dibujos de sala en 1.9.51 a tres. El lienzo permaneció en 1170 × 2349. Un píxel de la captura final de pantalla difirió en un nivel de 255. La primera posición tras el segundo contacto tardó 123 ms y el último toque tardó 35 ms una vez recibido. Su ida y vuelta por CDP duró 10 837 ms frente a 22 281 ms en 1.9.51. Son ejecuciones individuales con SwiftShader y CPU limitada 4×. Sigue habiendo una espera grave antes de recibir el último evento en este entorno.
+
+### Inercia al separar los dedos
+
+La comprobación en 1.9.54 publicada abrió y cerró PDF y EPUB sin destellos detectados en 306 y 312 muestras, respectivamente. También pasaron en producción la elección del PDF adaptable durante el montaje y la vuelta desde ese modo. El verificador de GitHub falló antes del navegador por el 403 de apt registrado en 1.9.56. Las comprobaciones públicas se hicieron desde el entorno de desarrollo.
+
+El perfil de zoom de 1.9.54 falló la comprobación del contador de modelos antes de mover otra vez la cámara (17 en vez de 16). Entre las señales de dos dedos simétricos se publicó una imagen a escala 1,175 con centro desplazado. La posición volvió a cero a escala 2 pero, al soltar, avanzó otros −0,00045 píxeles y se hizo un dibujo adicional. La reproducción unitaria separa las señales de los dos contactos por un fotograma. Antes del cambio se programaba otra muestra al soltar. Ahora la entrega de un gesto de dos dedos al dedo restante descarta la velocidad residual si el centro ha vuelto a menos de medio píxel CSS del origen. Otra prueba comprueba que un centro que se desplaza conserva el impulso.
+
+### Diagnóstico de la entrega de eventos
+
+Sobre el paquete web compilado de producción, con Chromium y gráficos por software, ejecutar una sola prueba a la vez.
+
+```sh
+PERF_DELIVERY=1 PERF_PICK=1 PERF_GPU_IDLE=1 PERF_REVERSE=1 PERF_SPEC=release PERF_BOOKS=12 PERF_DPR=3 PERF_THROTTLE=4 PERF_OUT=/tmp/zoom.json npx playwright test -c scripts/perf/scene-frame.config.mjs -g 'pinch release'
+```
+
+La opción de diagnóstico añade las marcas de cada petición de fotograma atendida en `raf`, las de un temporizador de 50 ms en `pulse` y el tipo de evento, su marca de creación y la de recepción en `arrival`. No se activa en la aplicación. El reloj de los gestos intermedios se fija para ensayar la inercia de forma reproducible. Para la latencia de entrega se toma el último pointerdown, sin marca impuesta.
+
+En una traza exploratoria de la primera corrección pasaron 17 909 ms entre la marca del toque final y su recepción. Se ejecutaron 347 pulsos pero hubo 17 889 ms sin recibir fotogramas. El toque se procesó en 31 ms. Estas sondas añaden trabajo y la posición de la pausa varía entre ejecuciones. No equivalen a medidas de presentación en un panel físico.
+
+### Validación local
+
+Pasaron 381 pruebas de 55 archivos sobre la primera corrección, y los dos microbenchmarks opcionales al activar SCENE_BENCH. La batería de ocho recorridos de zoom en Chromium pasó sin reintentos. Después de corregir también el centro del gesto, pasaron 22 pruebas del controlador, incluidas 500 secuencias contra la referencia del modo anterior. El paquete final 6b0aae489163 pasó los recorridos de inercia, escala entregada antes del primer fotograma y densidad durante el gesto. La misma prueba de entrega inmediata recibió 1× en lugar de 2× en producción 1.9.53. En el paquete final recibió 2× antes de salir del evento.
+
+El perfil final con PERF_DELIVERY completó la inversión del gesto y el toque siguiente, conservó 1170 × 2349 y realizó tres dibujos de sala. La primera posición tardó 61 ms y la parada 34 ms. El toque final llegó 11 730 ms después de su marca y se atendió en 44 ms. En la captura de pantalla final cambió un píxel en un nivel por canal como máximo frente a 1.9.53. No se ha resuelto la espera de entrega en SwiftShader. Las diez puntuaciones y la media siguen NV, al igual que la presentación física a 120 Hz y el consumo.

@@ -135,3 +135,60 @@ it('does not invent momentum from symmetric finger events arriving separately',(
   h.pointer('pointerup',1,50,300,35);h.pointer('pointerup',2,250,300,35);
   const x=h.view.panX;for(let i=0;i<90;i++)h.step();expect(h.view.panX).toBe(x);
 });
+it('commits the last centred pinch if the browser withholds its first frame',()=>{
+  const h=setup();
+  h.pointer('pointerdown',1,150,300,0);h.pointer('pointerdown',2,250,300,0);
+  h.pointer('pointermove',1,100,300,16);h.pointer('pointermove',2,300,300,16);
+  expect(h.pending).toBe(1);
+  h.pointer('pointerup',1,100,300,40);h.pointer('pointerup',2,300,300,40);
+  expect(h.view.zoom).toBe(2);
+  expect(h.pending).toBe(0);
+  h.step(3000);
+  expect(h.scene.setInspectionView).toHaveBeenCalledOnce();
+  h.pointer('pointerdown',3,100,300);h.pointer('pointermove',3,140,300);h.step();
+  expect(h.view.panX).toBe(40);
+});
+it.each([['pointercancel',false],['lostpointercapture',false],['pointerup',true]])(
+  'does not repaint a queued final pan after %s (reduced motion %s)',(type,reduced)=>{
+    const h=setup({zoom:2,reduced});
+    h.pointer('pointerdown',1,100,300,0);
+    h.pointer('pointermove',1,140,300,16);
+    h.pointer(type,1,140,300,20);
+    expect(h.view.panX).toBe(40);
+    h.step(3000);
+    expect(h.scene.setInspectionView).toHaveBeenCalledOnce();
+    expect(h.scene.setInspectionView.mock.lastCall[1].moving).toBe(false);
+  });
+it('uses the latest queued scale after an intermediate pinch frame',()=>{
+  const h=setup();
+  h.pointer('pointerdown',1,150,300,0);h.pointer('pointerdown',2,250,300,0);
+  h.pointer('pointermove',1,125,300,12);h.pointer('pointermove',2,275,300,12);
+  h.step();expect(h.view.zoom).toBe(1.5);
+  h.pointer('pointermove',1,100,300,32);h.pointer('pointermove',2,300,300,32);
+  h.pointer('pointerup',2,300,300,40);h.pointer('pointerup',1,100,300,40);
+  expect(h.view.zoom).toBe(2);
+  expect(h.pending).toBe(0);
+  expect(h.scene.setInspectionView).toHaveBeenCalledTimes(2);
+});
+it('drops false momentum when a frame splits a symmetric pinch across fingers',()=>{
+  const h=setup();
+  h.pointer('pointerdown',1,150,300,0);h.pointer('pointerdown',2,250,300,0);
+  h.pointer('pointermove',1,125,300,16);h.step();
+  h.pointer('pointermove',2,275,300,16);h.step();
+  h.pointer('pointerup',1,125,300,35);h.pointer('pointerup',2,275,300,35);
+  expect(h.pending).toBe(0);
+  expect(h.scene.setInspectionView.mock.lastCall[1].moving).toBe(false);
+  h.step(3000);
+  expect(h.view.panX).toBe(0);
+});
+it('preserves momentum from a travelling pinch midpoint',()=>{
+  const h=setup();
+  h.pointer('pointerdown',1,150,300,0);h.pointer('pointerdown',2,250,300,0);
+  h.pointer('pointermove',1,125,300,16);h.step();
+  h.pointer('pointermove',2,325,300,32);h.step();
+  h.pointer('pointerup',1,125,300,40);h.pointer('pointerup',2,325,300,40);
+  const released=h.view.panX;
+  expect(h.pending).toBe(1);
+  h.step();
+  expect(h.view.panX).toBeGreaterThan(released);
+});

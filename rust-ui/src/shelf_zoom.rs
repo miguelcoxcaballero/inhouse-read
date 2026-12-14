@@ -156,11 +156,16 @@ impl Zoom{
   let frame=request_frame(&function)?;
   let mut state=self.state.borrow_mut();state.frame=frame;state.frame_key=key;Ok(())
  }
- fn stop(&self)->Result<(),JsValue>{
-  let (frame,key,moving)={let state=self.state.borrow();(state.frame.clone(),state.frame_key,truthy(&state.frame)||state.coast.is_some()||state.gesture.is_some())};
+ fn cancel_sample(&self)->Result<(),JsValue>{
+  let (frame,key)={let state=self.state.borrow();(state.frame.clone(),state.frame_key)};
   cancel_frame(&frame)?;
-  {let mut state=self.state.borrow_mut();state.frame=zero();state.frame_key=0;state.coast=None;state.gesture=None;}
-  release(key);
+  {let mut state=self.state.borrow_mut();state.frame=zero();state.frame_key=0;}
+  release(key);Ok(())
+ }
+ fn stop(&self)->Result<(),JsValue>{
+  let moving={let state=self.state.borrow();truthy(&state.frame)||state.coast.is_some()||state.gesture.is_some()};
+  self.cancel_sample()?;
+  {let mut state=self.state.borrow_mut();state.coast=None;state.gesture=None;}
   let has_target=truthy(&self.state.borrow().target);
   if has_target&&moving{self.publish(false)?;}
   self.state.borrow_mut().target=JsValue::NULL;Ok(())
@@ -249,12 +254,15 @@ impl Zoom{
   if hypot(nx-gx,ny-gy)>3.0{self.state.borrow_mut().suppress_click=true;}
   self.schedule()?;self.consume(event)
  }
- // A stationary pose already delivered to the compositor needs no more
- // animation frames. The GPU can withhold RAF for seconds during uploads.
- // Pending moves, momentum and edge springs still use the ordinary clock.
+ // A centred pinch can end before its first frame. Commit its final scale
+ // on release even if the GPU withholds RAF. An ordinary queued pan stays
+ // sampled on the display clock, as do momentum and edge springs.
  fn settled_pose(&self)->Result<bool,JsValue>{
-  if !self.settle_on_release||truthy(&self.state.borrow().frame){return Ok(false);}
+  if !self.settle_on_release{return Ok(false);}
   let pose=self.snapshot()?;
+  if truthy(&self.state.borrow().frame)&&pose.zoom==num(&method(&self.scene()?,"getInspectionZoom",&[])?){
+   return Ok(false);
+  }
   let (x,y)=self.limits(pose.zoom)?;
   Ok(pose.pan_x.abs()<=x&&pose.pan_y.abs()<=y)
  }
@@ -276,7 +284,13 @@ impl Zoom{
     let (px,py)={let state=self.state.borrow();(state.points[0].1,state.points[0].2)};
     let origin=self.snapshot()?;
     let mut state=self.state.borrow_mut();
-    let (vx,vy)=state.gesture.as_ref().map(|gesture|(gesture.vx,gesture.vy)).ok_or_else(null_gesture)?;
+    let gesture=state.gesture.as_ref().ok_or_else(null_gesture)?;
+    // A frame between two symmetric pointermoves can sample just one
+    // finger. Do not pass that artificial midpoint velocity to the last
+    // finger if the centre came back to its origin within half a CSS pixel.
+    let centred=self.settle_on_release&&gesture.pinch&&
+     hypot(gesture.current_x-gesture.x,gesture.current_y-gesture.y)<0.5;
+    let (vx,vy)=if centred{(0.0,0.0)}else{(gesture.vx,gesture.vy)};
     state.gesture=Some(Gesture{pinch:false,x:px,y:py,distance:f64::NAN,origin,last_time:stamp,sample_time:stamp,current_x:px,current_y:py,sample_x:px,sample_y:py,sample_dirty:false,vx,vy});
    }else{
     let last=self.state.borrow().gesture.as_ref().map(|gesture|(gesture.last_time,gesture.vx,gesture.vy)).ok_or_else(null_gesture)?;
@@ -284,6 +298,9 @@ impl Zoom{
     {let mut state=self.state.borrow_mut();state.coast=Some((if fresh{last.1}else{0.0},if fresh{last.2}else{0.0}));state.gesture=None;}
     let stationary=!fresh||(last.1==0.0&&last.2==0.0);
     if truthy(&read(&self.reduced,"matches")?)||cancelled||(stationary&&self.settled_pose()?){
+     // This publication consumes the queued target, including on cancel
+     // and reduced motion. A late callback would paint it a second time.
+     if self.settle_on_release&&truthy(&self.state.borrow().frame){self.cancel_sample()?;}
      self.state.borrow_mut().coast=None;self.publish(false)?;
     }else{
      let now=clock()?;self.state.borrow_mut().last_frame=now;self.schedule()?;

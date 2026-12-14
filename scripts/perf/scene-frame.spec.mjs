@@ -296,8 +296,31 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
   const box=await scene.boundingBox(), x=box.x+box.width/2,y=box.y+100;
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate',{rate:THROTTLE});
-  const data=await scene.evaluate(canvas=>{
+  const data=await scene.evaluate((canvas,traceDelivery)=>{
     const report=window.releaseReport={trace:[],tasks:[],checks:0,fences:0,pinchChecks:0,pinchFences:0};
+    // PERF_DELIVERY=1 measures browser scheduling separately from the gesture
+    // handler. Optional because the extra callbacks can affect frame pacing.
+    if (traceDelivery) {
+      report.pulse=[];
+      report.raf=[];
+      report.arrival=[];
+      const round=()=>Math.round(performance.now());
+      const listeners=new AbortController();
+      const timer=setInterval(()=>report.pulse.push(round()),50);
+      let next=requestAnimationFrame(function frame(){
+        report.raf.push(round());
+        next=requestAnimationFrame(frame);
+      });
+      for(const name of ['pointerdown','pointerup','pointermove','touchstart','touchend']){
+        addEventListener(name,e=>report.arrival.push([name,Math.round(e.timeStamp),round()]),
+          {capture:true,passive:true,signal:listeners.signal});
+      }
+      window.stopDeliveryTrace=()=>{
+        clearInterval(timer);
+        cancelAnimationFrame(next);
+        listeners.abort();
+      };
+    }
     const gl=WebGL2RenderingContext.prototype;
     for (const [method,counter] of [['clientWaitSync','checks'],['fenceSync','fences']]) {
       const original=gl[method];
@@ -318,7 +341,7 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
     new PerformanceObserver(list=>list.getEntries().forEach(e=>report.tasks.push([Math.round(e.startTime),Math.round(e.duration)]))).observe({type:'longtask'});
     log('start');
     return [canvas.width,canvas.height];
-  });
+  },process.env.PERF_DELIVERY==='1');
   const point=(id,x,y)=>({id,x,y});
   const pair=d=>[point(0,x-d/2,y),point(1,x+d/2,y)];
   const send=(type,touchPoints=[],timestamp)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints,timestamp});
@@ -365,7 +388,7 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
     await expect.poll(async()=>Number(await scene.getAttribute('data-high-resolution-books'))).toBeGreaterThan(0);
     await quiet(scene);
   } finally {
-    report=await page.evaluate(()=>window.releaseReport);
+    report=await page.evaluate(()=>{ window.stopDeliveryTrace?.(); return window.releaseReport; });
     release=report.trace.findIndex(row=>row[0]==='pointerup');
     const secondDown=report.trace.slice(release).find(row=>row[0]==='pointerdown');
     pan=report.trace.slice(release).find(row=>JSON.parse(row[3])[0]>=39);

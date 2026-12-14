@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.57 — Zoom al soltar los dedos
+
+Si terminas de ampliar la estantería antes de que llegue el siguiente fotograma, se aplica la escala final al levantar los dedos. Al cancelar el gesto o usar movimiento reducido se evita volver a dibujar la misma posición.
+
 ## 1.9.56 — Verificación de Chromium ante fallos de instalación
 
 La verificación pública conserva las fuentes y dependencias de Chromium si el índice de paquetes de Microsoft rechaza el acceso. No se reintentan las pruebas del lector.
