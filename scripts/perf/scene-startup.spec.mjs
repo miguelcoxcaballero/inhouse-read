@@ -1,3 +1,4 @@
+import { observeRoomStorage } from './room-storage.mjs';
 import { expect, test } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -189,8 +190,19 @@ test('scene startup cost', async ({ page }) => {
     });
     observer.observe(document,{subtree:true,attributes:true,attributeFilter:['data-render-count']});
   });
+  if (process.env.PERF_TRACE_STORAGE === '1') await page.addInitScript(observeRoomStorage);
   await seed(page);
   await page.reload(); await quiet(page);
+  if (process.env.PERF_TRACE_STORAGE === '1') {
+    const report = await page.locator('.ihr-bookshelf-scene').evaluate(node => ({
+      scene:{...node.dataset}, storage:window.roomStorage(), first:window.startupReadout?.(),
+      dpr:window.devicePixelRatio, books:document.querySelectorAll('.ihr-spine').length, cpuThrottle:1
+    }));
+    expect(report.books).toBe(BOOKS);
+    if (CAPTURE_SCENE) await page.screenshot({path:process.env.PERF_OUT+'.png'});
+    await writeFile(process.env.PERF_OUT,JSON.stringify(report,null,1));
+    return;
+  }
   for (let round = 0; round < ROUNDS; round++) {
     const session = await page.context().newCDPSession(page);
     await session.send('Profiler.enable');
