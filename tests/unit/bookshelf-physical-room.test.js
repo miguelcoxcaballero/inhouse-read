@@ -126,6 +126,43 @@ describe('fractional room presentation and lazy original 2D exports',()=>{
     expect(shelf.canvas.style.opacity).toBe('');expect(driver.renderer.domElement.isConnected).toBe(false);
     expect(contexts.get(shelf.canvas).copies.at(-1).args).toEqual([0,0,590,1175]);
   });
+  it.each([2.75,3])('pans an unchanged room by camera only at DPR %s and restores the pose',ratio=>{
+    shelf.dispose();
+    vi.stubGlobal('devicePixelRatio',ratio);
+    const renderer=driver.renderer, gl=renderer.getContext();
+    renderer.isWebGLRenderer=true;
+    gl.getContextAttributes=()=>({preserveDrawingBuffer:true});
+    const poses=[], render=renderer.render;
+    renderer.render=function(scene,camera) {
+      if(!scene.children[0]?.material?.isRawShaderMaterial) poses.push({
+        x:camera.position.x, y:camera.position.y, auto:scene.matrixWorldAutoUpdate,
+        width:this.domElement.width, height:this.domElement.height
+      });
+      return render.call(this,scene,camera);
+    };
+    try {
+      shelf=createBookshelfScene({stage,scroller,width:393,height:833,rows:[{top:20,bottom:220}],entries:[]});
+      shelf.canvas.getBoundingClientRect=()=>rect(.25,104.25,393,783);
+      fitted();
+      const pan=(panX,panY,moving=true)=>shelf.setInspectionView({zoom:2,panX,panY},{moving,renderNow:true});
+      pan(0,0,false);
+      const base=poses.at(-1), count=poses.length;
+      pan(80,16);
+      expect(poses.at(-1)).toEqual({...base,x:base.x-80,y:base.y+16,auto:false});
+      pan(87,12);
+      expect(poses).toHaveLength(count+1);
+      pan(-8,-55);
+      expect(poses.at(-1)).toEqual({...base,x:base.x+8,y:base.y-55,auto:false});
+      pan(-8,-55,false);
+      expect(poses.at(-1)).toEqual(base);
+      shelf.flush({force:true});
+      expect(poses.at(-1).auto).toBe(true);
+    } finally {
+      renderer.render=render;
+      delete gl.getContextAttributes;
+      delete renderer.isWebGLRenderer;
+    }
+  });
   it('returns the displayed anchor without measuring the canvas after a native pan', () => {
     shelf.dispose();
     vi.stubGlobal('devicePixelRatio', 3);

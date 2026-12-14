@@ -228,6 +228,16 @@ test('reuses new full-density tiles after panning across a lit shelf',async ({pa
       composed:Number(canvas.dataset.inspectionCompositorFrames||0),
       density:rect?.width&&rect?.height?Math.min(room.width/rect.width,room.height/rect.height):0};
   });
+  const fingerprint=()=>scene.evaluate(async()=>{
+    const room=document.querySelector('.ihr-bookshelf-native-room-canvas');
+    const gl=room.getContext('webgl2');
+    const pixels=new Uint8Array(room.width*room.height*4);
+    gl.readPixels(0,0,room.width,room.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+    const digest=await crypto.subtle.digest('SHA-256',pixels);
+    return {width:room.width,height:room.height,digest:Array.from(new Uint8Array(digest)),
+      centerAlpha:pixels[((room.height>>1)*room.width+(room.width>>1))*4+3]};
+  });
+  const original=await fingerprint();
   const before=await sample(), frames=[];
   await scene.evaluate(()=>{
     const gl=document.querySelector('.ihr-bookshelf-native-room-canvas').getContext('webgl2');
@@ -239,7 +249,7 @@ test('reuses new full-density tiles after panning across a lit shelf',async ({pa
     type,touchPoints:type==='touchEnd'?[]:[point(1,x+120+offset,y+150)]
   });
   await finger('touchStart',0);
-  for(let i=1;i<=16;i++) {
+  for(let i=1;i<=18;i++) {
     const offset=18*(i<=9?i:18-i);
     const previous=frames.at(-1)||before;
     await finger('touchMove',offset);
@@ -255,6 +265,7 @@ test('reuses new full-density tiles after panning across a lit shelf',async ({pa
       expect(pixels.every(alpha=>alpha>0)).toBe(true);
     }
   }
+  const restored=await fingerprint();
   const copies=await page.evaluate(()=>window.panCopies);
   await finger('touchEnd',0);
   await expect(scene).toHaveAttribute('data-inspection-moving','false');
@@ -264,6 +275,9 @@ test('reuses new full-density tiles after panning across a lit shelf',async ({pa
   expect(after.draws-before.draws).toBeLessThanOrEqual(5);
   expect(after.composed-before.composed).toBeGreaterThanOrEqual(10);
   expect(copies).toBe(0);
+  expect(after.draws-before.draws).toBe(4);
+  expect(original.centerAlpha).toBeGreaterThan(0);
+  expect(restored).toEqual(original);
 });
 
 test('keeps screen-density pixels through the animated shelf turn',async ({page})=>{

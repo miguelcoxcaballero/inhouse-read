@@ -2006,6 +2006,38 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     showData('inspectionCacheActive', 'false');
   }
 
+  // The orthographic room is already laid out, lit and posed for this zoom.
+  // At a tile boundary move only the camera. The gesture's settled paint
+  // projects the semantic buttons and fits the shadows to the new position.
+  function panInspectionCamera(snapshot) {
+    const frame = snapshot.nativeFrame;
+    if (!frame || snapshot !== inspectionSnapshot || snapshot.zoom <= 1 ||
+        !canPaintMoving || !nativeRoomLease.isOwner() || nativeRoomDisplay?.frame !== frame ||
+        !usesScreenDensity() || !canPresent() || paintHeld || programsReady !== true ||
+        drawPending || unpainted.length || viewportChanged() ||
+        !(roomSurface.isLive(frame) || nativeFrameCache.validFrame(frame))) return false;
+    const {width,height,ratio,physical,pixelWidth,pixelHeight} = frame;
+    const node = renderer.domElement;
+    if (node.width !== pixelWidth || node.height !== pixelHeight ||
+        renderer.getPixelRatio() !== ratio || renderer.getRenderTarget()) return false;
+    const {panX,panY} = sceneView;
+    inspectionCamera.position.x -= panX - snapshot.panX;
+    inspectionCamera.position.y += panY - snapshot.panY;
+    const auto = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = false;
+    try { roomSurface.draw(scene,inspectionCamera); }
+    finally { scene.matrixWorldAutoUpdate = auto; }
+    const next = roomSurface.present({x:0,y:0,width,height,ratio,physical,pixelWidth,pixelHeight,sourceX:0,sourceY:0},false);
+    if (!next) return false;
+    snapshot.panX = panX; snapshot.panY = panY; snapshot.nativeFrame = next;
+    nativeRoomDisplay.frame = nativeBaseFrame = nativeFineFrame = nativeInspectionExportFrame = next;
+    nativeInspectionRevision++;
+    nativeRoomLease.markDirty();
+    pointerHit = null;
+    showData('snapshotRenderCount', String(++shelfSnapshotRenders));
+    return true;
+  }
+
   function paintInspectionSnapshot() {
     const snapshot = inspectionSnapshot || inspectionOverview;
     const miss = rust.scene_cache_miss((!inspectionContext ? 1 : 0) | (!snapshot ? 2 : 0) | (shelfSnapshotDirty ? 4 : 0) | (shadowDirty ? 8 : 0) |
@@ -2021,7 +2053,9 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       sceneView.snapshotPlacement(source.zoom, source.panX, source.panY, source.margin, source.width, source.height, placement);
       return { scale:placement[0], left:placement[1], top:placement[2], covers:placement[3] === 1 };
     };
-    const { scale, left, top, covers } = project(snapshot);
+    let tile = project(snapshot);
+    if (!tile.covers && tile.scale === 1 && panInspectionCamera(snapshot)) tile = project(snapshot);
+    const { scale, left, top, covers } = tile;
     const overview = inspectionOverview && project(inspectionOverview);
     if (!covers && !overview?.covers) { showData('inspectionCacheMissReason', 'coverage'); return false; }
     const fullDensity = usesScreenDensity();
