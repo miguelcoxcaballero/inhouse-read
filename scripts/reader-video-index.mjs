@@ -7,8 +7,29 @@ export async function videoIndex(page, bytes) {
     video.src = 'data:video/webm;base64,' + data
     video.playbackRate = 2
     const frames = []
+    // Examine each decoded callback, including frames omitted from the sheet.
+    // These are sampled video pixels, never a measure of display cadence.
+    const probe = document.createElement('canvas')
+    probe.width = 32
+    probe.height = 18
+    const pixels = probe.getContext('2d', {willReadFrequently:true})
+    const audit = {samples:0, darkSeen:false, flashes:0, firstFlash:null}
+
     let next = 0
     function sample(_, { mediaTime }) {
+      pixels.drawImage(video,0,0,32,18)
+      const rgba = pixels.getImageData(0,0,32,18).data
+      let white = 0, dark = 0
+      for (let i=0; i<rgba.length; i+=4) {
+        if (Math.min(rgba[i],rgba[i+1],rgba[i+2]) > 220) white++
+        if (Math.max(rgba[i],rgba[i+1],rgba[i+2]) < 90) dark++
+      }
+      audit.samples++
+      if (dark > 32*18*.7) audit.darkSeen = true
+      if (audit.darkSeen && white > 32*18*.6) {
+        audit.flashes++
+        audit.firstFlash ??= mediaTime
+      }
       if (mediaTime >= next) {
         const frame = document.createElement('canvas')
         const scale = Math.min(256/video.videoWidth, 240/video.videoHeight)
@@ -50,6 +71,6 @@ export async function videoIndex(page, bytes) {
       const index = Math.round(i*(frames.length-1)/Math.max(count-1,1))
       ctx.drawImage(frames[index], (i%columns)*width, Math.floor(i/columns)*height)
     }
-    return sheet.toDataURL('image/jpeg',.72).split(',')[1]
+    return {audit, jpeg:sheet.toDataURL('image/jpeg',.72).split(',')[1]}
   },bytes.toString('base64'))
 }

@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.46 — Fondo de lectura durante la apertura de EPUB
+
+La página conserva el fondo de lectura mientras se prepara el contenido de un libro. El paginador mantiene sus dimensiones y la vista aparece al retirarse el indicador de carga.
+
 ## 1.9.45 — Carga de bibliotecas grandes
 
 La estantería evita volver a pintar todos los lomos y portadas cuando las fuentes ya estaban disponibles. Los libros de la vista general comparten el dibujo de los cantos y conservan sus acabados individuales. Se mantiene la resolución de pantalla.

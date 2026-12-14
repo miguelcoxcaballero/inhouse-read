@@ -16,6 +16,12 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
   const bytes = [...await readFile('tests/e2e/fixtures/tiny.pdf')]
   await page.addInitScript(({ bytes, id, geometry }) => {
     const times = window.__legacyStartup = {}
+    // The test runner can lose an entire 8 s polling window while the
+    // software GPU drains commands. Record actual layout in the document,
+    // from navigation start, then check Playwright visibility independently.
+    let finish
+    window.__spineReady = new Promise(resolve => { finish = resolve })
+    const deadline = setTimeout(() => { watch.disconnect(); finish(null) }, 8000)
     const watch = new MutationObserver(() => {
       const now = Math.round(performance.now())
       if (document.querySelector('.ihr-bookshelf')) times.shelf ??= now
@@ -23,9 +29,17 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
       const canvas = document.querySelector('.ihr-bookshelf-scene')
       if (canvas) times.canvas ??= now
       if (Number(canvas?.dataset.renderCount)>0) times.submitted ??= now
-      if (times.spine && times.submitted) watch.disconnect()
+      if (!times.spine || !times.submitted) return
+      const book = document.querySelector('.ihr-spine[data-book-id="' + id + '"]')
+      if (!book || !book.checkVisibility({visibilityProperty:true})) return
+      const rect = book.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0 || getComputedStyle(book).visibility !== 'visible') return
+      times.visible = performance.now()
+      clearTimeout(deadline)
+      watch.disconnect()
+      finish(times.visible)
     })
-    watch.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['data-render-count']})
+    watch.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['data-render-count','class','style','hidden','data-book-id']})
     const image = document.createElement('canvas')
     // This real one-page fixture has a 300 × 200 page and four actual words.
     // Match that ratio and measured length to avoid synthetic geometry changes.
@@ -97,6 +111,9 @@ test('el regreso nativo conserva la sala fraccional a 393px con el framebuffer o
   await page.evaluate(() => window.__nativeShelfFixtureReady)
   const spine = page.locator(`.ihr-spine[data-book-id="${BOOK_ID}"]`)
   try {
+    const visibleMs = await page.evaluate(() => window.__spineReady)
+    expect(visibleMs, 'first visible book with a submitted scene from navigation start').toBeGreaterThan(0)
+    expect(visibleMs).toBeLessThanOrEqual(8000)
     await expect(spine).toBeVisible()
   } catch (failure) {
     const startup=await page.evaluate(()=>({

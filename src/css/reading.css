@@ -3,6 +3,12 @@
 /* The page while the reader's engine loads: a heading and two paragraphs of bars in the reading column. */
 .reader-loading { position:absolute; inset:36px 0 auto; z-index:4; display:flex; flex-direction:column; gap:16px; width:min(100% - 32px,680px); margin:0 auto; color:var(--reading-ink,#292821); }
 .reader-loading[hidden] { display:none; }
+/* Keep the themed viewport and skeleton visible while Foliate builds the
+   first iframe. Its geometry must remain available for pagination. */
+#reader-loading:not([hidden]) + #reader-viewport.foliate-reader > foliate-view {
+  opacity:0;
+  pointer-events:none;
+}
 .reader-loading > .ihr-skeleton { height:14px; }
 .reader-loading > .ihr-skeleton:nth-of-type(2) { width:62%; height:30px; margin-bottom:18px; }
 .reader-loading > .ihr-skeleton:nth-of-type(6) { width:58%; margin-bottom:14px; }

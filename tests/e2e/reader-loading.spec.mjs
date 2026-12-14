@@ -99,3 +99,38 @@ test('starts the requested PDF decoder while the control module is still pending
   await expect(page.locator('.pdf-page-canvas')).toBeVisible()
   expect(decoders).toHaveLength(1)
 })
+
+test('keeps the night paper visible while the new Foliate document has no styles', async ({page}) => {
+  await page.setViewportSize({width:1280, height:900})
+  await page.emulateMedia({reducedMotion:'reduce', colorScheme:'dark'})
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route('**/assets/paginator-*.js', async route => { await gate; await route.continue() })
+  await page.goto('./')
+  const view = page.locator('#reader-viewport > foliate-view')
+  try {
+    await page.locator('#file-picker').setInputFiles('tests/e2e/fixtures/reading-journey.epub')
+    await expect(view).toBeAttached({timeout:20000})
+    await expect(page.locator('#reader-loading')).toBeVisible()
+    await expect(view).toHaveCSS('opacity','0')
+    // An unstyled white document must not paint through the gaps between bars.
+    await view.evaluate(node => { node.style.backgroundColor = 'white' })
+    const bounds = await view.boundingBox()
+    expect(bounds.width).toBeGreaterThan(600)
+    expect(bounds.height).toBeGreaterThan(300)
+    const png = await page.screenshot({clip:{x:80, y:240, width:64, height:64}})
+    const brightest = await page.evaluate(async data => {
+      const img = new Image()
+      img.src = 'data:image/png;base64,' + data
+      await img.decode()
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      return Math.max(...ctx.getImageData(0,0,64,64).data.filter((_, i) => i % 4 !== 3))
+    }, png.toString('base64'))
+    expect(brightest).toBeLessThan(80)
+    await view.evaluate(node => node.style.removeProperty('background-color'))
+  } finally { release() }
+  await expect(page.locator('#reader-loading')).toBeHidden({timeout:30000})
+  await expect(view).toHaveCSS('opacity','1')
+  await expect(page.locator('#reader-top-title')).toHaveText('The Reading Room')
+})

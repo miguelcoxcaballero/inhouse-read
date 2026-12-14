@@ -117,7 +117,11 @@ async function preview(browser, format, shots, recording) {
       write(name,jpeg)
     }
     const bytes = await readFile(await recording.path())
-    if (bytes.length < 12*1024*1024) write('video',await videoIndex(page,bytes))
+    if (bytes.length >= 12*1024*1024) throw Error('Recording exceeds preview limit')
+    const {jpeg, audit} = await videoIndex(page,bytes)
+    write('video',jpeg)
+    console.log('Recorded pixel samples',format,JSON.stringify(audit))
+    return audit
   } finally { await page.close() }
 }
 
@@ -232,7 +236,11 @@ async function check(browser, format, width, height, colorScheme) {
     throw error
   } finally {
     await context.close()
-    await preview(browser,format,shots,page.video()).catch(error => console.warn('Preview unavailable',error.message))
+    const audit = await preview(browser,format,shots,page.video()).catch(error => console.warn('Preview unavailable',error.message))
+    if (colorScheme === 'dark' && !shots.has('failed')) {
+      expect(audit?.darkSeen, 'Missing dark recording evidence').toBe(true)
+      expect(audit.flashes, 'Bright frame at ' + audit.firstFlash + ' s').toBe(0)
+    }
   }
 }
 

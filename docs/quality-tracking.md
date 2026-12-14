@@ -783,3 +783,12 @@ En cuatro ejecuciones aisladas alternadas con 36 libros, primer envío en ms por
 ### Verificación local de 1.9.45
 
 Compilación pública con Rust UI reconstruido, shell aaba59094626. Pasaron 241 pruebas en 20 archivos, incluidas las importaciones y las pruebas diferenciales del modelo. La primera ejecución en paralelo con el compilador agotó 30 segundos al abrir la ficha de fuente tardía. En la repetición aislada ese recorrido tardó 20.878 ms sin modificar plazos. Los siete casos pasaron sin reintentos en 2,9 minutos. Incluyen recuperación de importación Android, tipografía real, catálogo, regreso al PDF, cambios de tamaño con la sala oculta y desplazamiento a densidad nativa bajo dos lámparas.
+
+
+## 1.9.46 · Fondo de lectura durante la apertura de EPUB
+
+En el vídeo público de la 1.9.41, `reading-journey.epub` en oscuro mostró una superficie clara a los 6,72 s (trabajo 151321790543). La vista de Foliate se monta antes de inicializar el paginador. La prueba de 1280 × 900 detiene ese módulo y fuerza una superficie blanca. Comprueba los píxeles de un área libre de barras y que se mantiene el tamaño de la página. El análisis del vídeo público comprueba una cuadrícula de 32 × 18 por muestra decodificada y marca como fallo que más del 60 % sea casi blanco tras una muestra oscura. No acredita la ausencia de destellos entre muestras.
+
+La prueba de 393 px de 1.9.42 registró inserciones a 3833 y 3085 ms pero falló por visibilidad en ambos intentos (151318126204). Se exige geometría visible del libro correcto y envío de la escena dentro de los primeros 8000 ms desde la navegación. Se conserva además la comprobación de visibilidad de Playwright y el presupuesto independiente del cierre. Los tiempos de envío no equivalen a presentación física.
+
+1.9.44 pasó 9639 pruebas unitarias, con 6 omitidas, y la verificación pública de PDF y EPUB. Se observaron 919 y 516 ms de apertura respectivamente en una sola ejecución. El arranque en frío de la sala sigue siendo lento.
