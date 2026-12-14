@@ -273,10 +273,13 @@ test('scene frame cost', async ({ page }) => {
         // Observe input delivery and the first changed pan committed after it.
         // Neither the MutationObserver nor rAF establishes physical presentation.
         const samples = [], delivery = [], commits = [], tasks = [];
+        const durations = {redraw:[], reuse:[], other:[]};
+        let dispatched, previousDraws = canvas.dataset.snapshotRenderCount;
         let pending = null, superseded = 0, lastPan = canvas.dataset.inspectionPan;
         const move = event => {
           if (!event.isTrusted || event.pointerType !== 'touch') return;
-          delivery.push(performance.now() - event.timeStamp);
+          dispatched = performance.now();
+          delivery.push(dispatched - event.timeStamp);
           if (pending !== null) superseded++;
           pending = event.timeStamp;
         };
@@ -298,8 +301,12 @@ test('scene frame cost', async ({ page }) => {
           const at = performance.now();
           if (inspectionPan !== lastPan && pending !== null) {
             commits.push(at - pending);
+            const path = snapshotRenderCount !== previousDraws ? 'redraw'
+              : inspectionCacheActive === 'true' ? 'reuse' : 'other';
+            durations[path].push(at - dispatched);
             pending = null;
           }
+          previousDraws = snapshotRenderCount;
           lastPan = inspectionPan;
           samples.push({at,inspectionCompositorFrames,inspectionCacheActive,inspectionCacheMissReason,
             inspectionDirtySource,inspectionPan,inspectionSnapshotResolution,inspectionMoving,snapshotRenderCount,renderCount});
@@ -321,6 +328,7 @@ test('scene frame cost', async ({ page }) => {
             return {samples:values.length,p50:rank(.5),p95:rank(.95),p99:rank(.99)};
           };
           return {panTrace:samples, pointerDeliveryMs:summary(delivery), pointerToChangedPanMs:summary(commits),
+            dispatchToChangedPanMs:Object.fromEntries(Object.entries(durations).map(([path,times])=>[path,summary(times)])),
             movesWithoutSeparateCommit:superseded, longTasks:tasks};
         };
       });
