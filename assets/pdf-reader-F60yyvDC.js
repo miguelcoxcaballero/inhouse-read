@@ -1,1 +1,1 @@
-export { PdfReader } from './pdf-reader-DeCAJMbN.js'
+export { PdfReader } from './pdf-reader-C2ikovyd.js'
