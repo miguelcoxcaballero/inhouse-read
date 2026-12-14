@@ -94,7 +94,10 @@ test('el widget recibe el último libro y el ajuste lo quita', async ({ page }) 
       update() {}, canPin: () => false, isPlaced: () => false,
       updateBook(json) {
         const book = json ? JSON.parse(json) : null
-        if (book?.keepCover === true) book.cover = window.__books.at(-1)?.cover
+        if (book?.keepCover === true) {
+          if ('cover' in book) throw new Error('Unexpected image in a minutes-only update')
+          book.cover = window.__books.at(-1)?.cover
+        }
         window.__books.push(book)
       }
     }
@@ -118,6 +121,39 @@ test('el widget recibe el último libro y el ajuste lo quita', async ({ page }) 
   expect(book.title).toBe('La Sala de Lectura')
   expect(book.cover).toMatch(/^iVBORw0KGgo/)
   expect(Number.isInteger(book.minutes)).toBe(true)
+
+  const png = Buffer.from(book.cover, 'base64')
+  expect(png.length).toBeGreaterThan(8)
+  expect(png.length).toBeLessThan(300000)
+  expect([...png.subarray(0,8)]).toEqual([137,80,78,71,13,10,26,10])
+  // The short fixture can finish counting either side of the first sync.
+  // Change only its remaining time and exercise an incremental update too.
+  await page.evaluate(async () => {
+    const db = await new Promise((resolve,reject) => {
+      const open = indexedDB.open('inhouse-read')
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    try {
+      await new Promise((resolve,reject) => {
+        const tx = db.transaction('books','readwrite')
+        const cursor = tx.objectStore('books').openCursor()
+        cursor.onsuccess = () => {
+          if (!cursor.result) return tx.abort()
+          cursor.result.update({...cursor.result.value, wordCount:4600, progressFraction:0.5})
+        }
+        tx.oncomplete = resolve
+        tx.onabort = () => reject(tx.error)
+      })
+    } finally { db.close() }
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'})
+    try { document.dispatchEvent(new Event('visibilitychange')) }
+    finally { delete document.visibilityState }
+  })
+  await expect.poll(() => page.evaluate(() => window.__books.at(-1)?.minutes)).toBe(10)
+  const progress = await page.evaluate(() => window.__books.at(-1))
+  expect(progress.keepCover).toBe(true)
+  expect(progress.cover).toBe(book.cover)
 
   await page.locator('#drive-profile-btn').click()
   const toggle = page.getByRole('checkbox', { name: /Mostrar en el widget la portada/ })
