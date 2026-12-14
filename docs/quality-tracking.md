@@ -890,3 +890,40 @@ Un recorrido por fila. La pausa extrema correspondió al candidato intermedio. F
 Los siete recorridos de zoom en Chromium pasaron antes del ajuste del controlador. Después pasaron las 15 pruebas del controlador y el recorrido con cambio de dirección. Se conservan las pruebas de inercia, límites y gestos interrumpidos.
 
 La selección conjunta final de 30 archivos pasó con 326 pruebas, incluidas las de sincronización de física de sala, importación y ciclo de vida del lector.
+
+## 1.9.50 · Pulsar de nuevo mientras se completan las texturas
+
+En la compilación final de 1.9.49 pasaron los siete recorridos de zoom y los diez del lector sin reintentos. La primera página desde el selector se vio en 868 ms sin construir la sala oculta.
+
+### Proyección de los objetos
+
+Con una imagen de la estantería a densidad nativa ya colocada, el cálculo del objeto bajo el dedo volvía a dibujar la escena y cancelaba la espera de GPU. El renderizador simulado de la prueba tenía un lienzo de tamaño fijo y no alcanzaba este caso. Al ajustar el lienzo según el tamaño y el DPR, el contador de dibujos pasó de 3 a 4 en vez de quedarse en 3. También se detectó que un desplazamiento con imagen reutilizable iniciaba las tres preparaciones de textura sin la pausa de 160 ms disponible para el zoom recién dibujado.
+
+En el candidato se conservan las coordenadas calculadas al finalizar el gesto. La selección actualiza las matrices de la sala sin dibujarla. Las modificaciones de escena, el movimiento y los cambios de ventana obligan a actualizar la proyección. Se comprobaron la identidad del libro seleccionado, el número de dibujos, la marca de GPU y el cambio de tamaño antes de tocar. La primera preparación espera el mismo intervalo en ambos caminos. El dedo puede interrumpir la cola antes y después del primer modelo.
+
+### Comparación local con 1.9.49
+
+Se añade una pulsación después del cambio de dirección, tras la segunda marca de GPU. Comparar el mismo guion en ambas compilaciones. PERF_GPU_IDLE separa el coste de GPU del arranque, sin forzar una espera síncrona ni modificar el producto.
+
+```sh
+PERF_PICK=1 PERF_REVERSE=1 PERF_GPU_IDLE=1 PERF_SPEC=release PERF_BOOKS=12 PERF_THROTTLE=4 PERF_DPR=3 PERF_PORT=4518 PERF_DIST="$PWD/dist" PERF_OUT=/tmp/pick.json npx playwright test -c scripts/perf/scene-frame.config.mjs -g 'pinch release'
+```
+
+| Condición y versión | Dibujos al tocar | Desde pointerdown hasta lectura del estado | Ida y vuelta del protocolo |
+| --- | ---: | ---: | ---: |
+| Arranque normal 1.9.49 | 1 | 141 ms | 27 933 ms |
+| Arranque normal candidata | 0 | 44 ms | 39 394 ms |
+| GPU libre al empezar 1.9.49 | 1 | 208 ms | 21 976 ms |
+| GPU libre al empezar candidata | 0 | 47 ms | 20 866 ms |
+
+En cada pareja coincidieron todos los píxeles de la captura final. Cada fila corresponde a una ejecución de Chromium con SwiftShader. Se elimina un dibujo y se conserva la densidad en todas las muestras. No se demuestra una mejora general en la entrega de eventos. La primera comparación incluye cantidades distintas de trabajo de arranque. En ambas hay una espera larga antes de recibir el evento en la página y siguen pendientes la GPU física, la autonomía y las diez puntuaciones globales.
+
+### Verificación conjunta
+
+El trabajo 49211999007 publicó y comprobó la web 1.9.49. La ejecución de Vitest 151393628319 registró 9670 pruebas superadas y 6 omitidas. En perfiles nuevos de la web pública se observó el cierre desde el clic hasta el final en 1701 ms para el PDF y 708 ms para el EPUB. En 265 muestras de vídeo del EPUB oscuro no se detectaron destellos. No se ha verificado todavía la suite general completa de navegador.
+
+La candidata pasó dos selecciones solapadas de 328 y 236 pruebas. La segunda incluye las 45 pruebas diferenciales de la escena, la selección por rayos, el arrastre y la publicación del movimiento de sala. La compilación pública local generó 115 archivos de la caché inicial con identificador 6f9fa4f2eb67.
+
+En la web pública de 1.9.49 se midieron 112 ms hasta el primer pan y 28 ms hasta el fin del gesto de inversión. Los 12 libros llegaron a alta resolución tras 30 614 ms, con una tarea máxima de 813 ms. El lienzo se mantuvo en 1170 × 2349 y la captura final coincidió con la compilación local.
+
+Los tres recorridos en Chromium de la compilación final pasaron sin reintentos. Se comprobó el zoom táctil con selección de libro, la densidad durante el gesto y el desplazamiento entre zonas de una estantería iluminada.

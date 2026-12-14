@@ -465,6 +465,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   const inspectionCamera = camera.clone();
   const [inspectionOverviewCanvas, inspectionOverviewContext] = rust.scene_canvas(2);
   stage.append(inspectionOverviewCanvas);
+  let retainedProjection = false;
   let inspectionSnapshot = null, inspectionSnapshotVisible = false, lastSceneMoving = false, lastLocalSceneMoving = false;
   let inspectionOverview = null;
   const nativeFrameCache = createNativeFramebufferCache(renderer,{onRestored:()=>{
@@ -1025,9 +1026,14 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     return moving;
   }
 
+  // A settled compositor pose has run the full camera, button and object
+  // projection. The pending GPU upload changes detail, not hit coordinates.
+  function ensurePickProjection() {
+    if (inspectionSnapshotVisible && (!retainedProjection || viewportChanged())) drawNow();
+  }
   function hitTrash(clientX, clientY) {
     if (!trash || !trashNode || disposed) return false;
-    if (inspectionSnapshotVisible) { drawNow(); }
+    ensurePickProjection();
     if (!sceneView.isometric || trashNode.hidden || !trash.visible) return false;
     const rect = trashNode.getBoundingClientRect();
     return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
@@ -1095,6 +1101,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   // fence, lost context or failed poll falls back to the ordinary paint.
   // A cancelled GPU wait does not cancel the decoded candidates. Remember
   // their identities so the next settled projection also guards their upload.
+  const inspectionSettleMs = 160;
   let uncommitted = new WeakSet(), resumeUpload = false;
   let uploadFence = null;
   function releaseUploadFence() {
@@ -1791,8 +1798,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   function pointerRay(clientX, clientY) {
     // During a drag, pending style/mutation frames must remain coalesced:
     // casting a ray does not need to shade and read back the whole room.
-    // A compositor inspection does need its native matrices restored first.
-    if (inspectionSnapshotVisible) { drawNow(); }
+    // Restore matrices only for a compositor pose not yet projected.
+    ensurePickProjection();
     camera.updateMatrixWorld();
     const bounds = canvas.getBoundingClientRect();
     rayPointer.set((clientX - bounds.left) / sceneWidth * 2 - 1, 1 - (clientY - bounds.top) / sceneView.viewportHeight * 2);
@@ -1842,7 +1849,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     const ray = pointerRay(clientX, clientY);
     // Cached room frames can skip Three's traversal. Refresh actual meshes
     // for picking, while placement against the shelf planes only needs the ray.
-    for (const entry of bookEntries) if (entry.model?.visible && entry.node) entry.model.updateMatrixWorld(true);
+    if (retainedProjection) furniture.updateMatrixWorld(true);
+    else for (const entry of bookEntries) if (entry.model?.visible && entry.node) entry.model.updateMatrixWorld(true);
     pickableScratch.length = 0;
     for (const object of furniture.children) if (object.visible && !object.userData.dropMarker &&
         !object.userData.entry?.node?.classList.contains('is-away')) pickableScratch.push(object);
@@ -2125,6 +2133,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   }
 
   function paintInspectionSnapshot() {
+    retainedProjection = false;
     const snapshot = inspectionSnapshot || inspectionOverview;
     const miss = rust.scene_cache_miss((!inspectionContext ? 1 : 0) | (!snapshot ? 2 : 0) | (shelfSnapshotDirty ? 4 : 0) | (shadowDirty ? 8 : 0) |
       (lastSceneMoving ? 16 : 0) | (lighting.settling && !sceneView.shadowRefit ? 32 : 0) |
@@ -2218,6 +2227,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
 
   function draw(now = performance.now(), force = false, rebaseInspection = false, settledPose = null) {
     pointerHit = null;
+    retainedProjection = false;
     // A frame nobody scheduled follows an event (a layout, a return, a drop, a flush).
     if (!raf) censusStale = true;
     raf = 0;
@@ -2266,16 +2276,19 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     }
     const finishedInsertions = [];
     const { moving, shelfMoving, localMoving } = updateEntries(scroll, zoom, now, finishedInsertions);
-    if (qualityQueue.size) preparationTimer = setTimeout(prepareNext,0);
+    // A cached native pan gets the same interruptible grace period as a
+    // freshly painted zoom. Only the first item waits, never the whole queue.
+    if (qualityQueue.size) preparationTimer = setTimeout(prepareNext,settledPose === 'snapshot' ? inspectionSettleMs : 0);
     else if (resumeUpload) preparationTimer = setTimeout(waitForUpload,0);
     const finishedDrops = [];
     const trashMoving = updateTrash(now, finishedDrops);
     // The opaque reader page masks layout preparation. Retain the dirty
     // room until its hidden return slot and the same 3D page are both ready.
     // Also skip the redundant intermediate paint of the same finger pose.
-    const retainPose = (settledPose === 'room' || (resumeUpload && settledPose === 'snapshot')) && preparationTimer && !moving && !furnitureMoving &&
+    const retainPose = settledPose && preparationTimer && !moving && !furnitureMoving &&
       !trashMoving && !shelfMoving && !finishedInsertions.length && !finishedDrops.length;
     if (retainPose && inspectionSnapshotVisible) {
+      retainedProjection = true;
       showData('inspectionMoving','false');
       showData('animating','true');
     }
@@ -2572,6 +2585,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   }
 
   function invalidate(dirty = true, preserveInspectionOverview = false, source = '') {
+    retainedProjection = false;
     if (disposed) return;
     if (dirty) censusStale = true;
     if (dirty && preserveInspectionOverview && sceneView.moving) {
@@ -2858,7 +2872,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
           if (!raf && !pageSuspended && document.visibilityState !== 'hidden' && canPresent() && !paintHeld) {
             draw(performance.now(),false,false,'room');
           } else invalidate(false);
-        },160);
+        },inspectionSettleMs);
         return getInspectionView();
       }
       if (sceneView.moving && paintInspectionSnapshot()) {
@@ -2874,7 +2888,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
       if (renderNow && wasMoving && !moving && !changed && inspectionSnapshotVisible &&
           !raf && !inspectionEntryUpdates.size && previousZoom > 1 && usesScreenDensity()) {
         // The compositor already displays this exact camera position at native
-        // density. Avoid submitting that room twice when a GPU wait resumes.
+        // density. Keep the projected targets available for the next press.
         draw(performance.now(),false,false,'snapshot');
       } else if (renderNow) { drawNow(undefined, moving && previousZoom > 1 && sceneView.zoom === previousZoom); }
       else invalidate(false);

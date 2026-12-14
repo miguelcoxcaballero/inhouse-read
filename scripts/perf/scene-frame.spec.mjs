@@ -262,6 +262,8 @@ const scenarios = {
 };
 
 // PERF_SPEC=release PERF_BOOKS=12 PERF_DPR=3 PERF_THROTTLE=4 PERF_OUT=/tmp/release.json
+// PERF_GPU_IDLE=1 separates queued launch paints from the gesture's GPU work.
+// PERF_PICK=1 also taps the settled room before the resumed texture upload.
 // PERF_REVERSE=1 pans back once a texture batch is queued. settleMs ends at
 // the first published stationary pose after the last lift, not GPU completion.
 // panMs includes the CDP round trip. poseMs measures the page's published position.
@@ -270,6 +272,27 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
   const events=[];
   page.on('pageerror',error=>events.push(error.message));
   const scene=await seed(page,'isometric');
+  const idleStart=process.env.PERF_GPU_IDLE==='1';
+  if (idleStart) {
+    await page.locator('.ihr-bookshelf-native-room-canvas').evaluate(async canvas=>{
+      const gl=canvas.getContext('webgl2');
+      const start=performance.now();
+      for (;;) {
+        const frame=document.querySelector('.ihr-bookshelf-scene').dataset.snapshotRenderCount;
+        const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+        gl.flush();
+        try {
+          for (;;) {
+            const status=gl.clientWaitSync(fence,0,0);
+            if (status===gl.WAIT_FAILED || performance.now()-start>120000) throw Error('Unable to drain launch paints');
+            if (status!==gl.TIMEOUT_EXPIRED) break;
+            await new Promise(resolve=>setTimeout(resolve,50));
+          }
+        } finally { gl.deleteSync(fence); }
+        if (frame===document.querySelector('.ihr-bookshelf-scene').dataset.snapshotRenderCount) break;
+      }
+    });
+  }
   const box=await scene.boundingBox(), x=box.x+box.width/2,y=box.y+100;
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate',{rate:THROTTLE});
@@ -315,6 +338,20 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
     await send('touchMove',[point(0,x,y+135)],again+.032);
     await send('touchEnd',[],again+.16);
   }
+  let pick=null;
+  if (reverse && process.env.PERF_PICK==='1') {
+    await page.waitForFunction(()=>window.releaseReport.fences>=2,undefined,{polling:10,timeout:10000});
+    const press=performance.now();
+    await send('touchStart',[point(0,x,y+135)]);
+    const roundTripMs=performance.now()-press;
+    pick=await scene.evaluate(canvas=>{
+      const down=window.releaseReport.trace.findLast(row=>row[0]==='pointerdown');
+      return {paints:Number(canvas.dataset.snapshotRenderCount)-Number(down[12]),
+        elapsedMs:Math.round(performance.now())-down[1],cache:canvas.dataset.inspectionCacheActive};
+    });
+    pick.roundTripMs=roundTripMs;
+    await send('touchEnd');
+  }
   const output=process.env.PERF_OUT || testInfo.outputPath('release.json');
   let report,release,pan;
   try {
@@ -327,10 +364,11 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
     const secondDown=report.trace.slice(release).find(row=>row[0]==='pointerdown');
     pan=report.trace.slice(release).find(row=>JSON.parse(row[3])[0]>=39);
     const poseMs=pan && secondDown ? pan[1]-secondDown[1] : null;
-    const lift=report.trace.findLastIndex(row=>row[0]==='pointerup');
+    const lastGesture=pick ? report.trace.findLastIndex(row=>row[0]==='pointerdown') : report.trace.length;
+    const lift=report.trace.slice(0,lastGesture).findLastIndex(row=>row[0]==='pointerup');
     const stationary=report.trace.slice(lift+1).find(row=>row[4]==='false');
     const settleMs=stationary && lift>=0 ? stationary[1]-report.trace[lift][1] : null;
-    await writeFile(output,JSON.stringify({data,events,fling,reverse,releaseMs,panMs,poseMs,settleMs,...report}));
+    await writeFile(output,JSON.stringify({data,events,fling,reverse,releaseMs,panMs,poseMs,settleMs,idleStart,pick,...report}));
   }
   expect(events).toEqual([]);
   await expect(scene).toHaveAttribute('data-inspection-zoom','2.0000');

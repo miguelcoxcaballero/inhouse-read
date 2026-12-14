@@ -14,7 +14,11 @@ vi.mock('../../src/js/book-model.js',async () => {
   gpu.renderer = { domElement:document.createElement('canvas'),shadowMap:{},
     capabilities:{ getMaxAnisotropy:() => 1 },getPixelRatio:() => ratio,
     setPixelRatio:vi.fn(value => { ratio = value; }),getSize:target => target.copy(size),
-    setSize:vi.fn((width,height) => { size.set(width,height); }),
+    setSize:vi.fn((width,height) => {
+      size.set(width,height);
+      gpu.renderer.domElement.width=Math.floor(width*ratio);
+      gpu.renderer.domElement.height=Math.floor(height*ratio);
+    }),
     render:vi.fn(scene => { gpu.scene = scene; }) };
   return { getBookRenderer:() => gpu.renderer,lightBookScene() {},
     createBookModel(book,style,width,height,thickness,_cover,options = {}) {
@@ -114,7 +118,11 @@ describe('shelf presentation and synchronous projection scheduling',() => {
     shelf.setMode('isometric',{animate:false});shelf.flush();drain();await Promise.resolve();drain()
   }
 
-  it('lets a second gesture interrupt native zoom promotion before and between models',async()=>{
+  it.each([false,true])('interrupts zoom promotion before and between models, cached pan %s',async cached=>{
+    // The reduced buffer must force a new native paint. A full buffer can
+    // instead be panned by the compositor without repainting.
+    const renderer=gpu.renderer.domElement
+    if (!cached) vi.spyOn(renderer,'width','get').mockReturnValue(1)
     await setupZoomBooks()
     vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
     vi.stubGlobal('innerWidth',390)
@@ -133,9 +141,12 @@ describe('shelf presentation and synchronous projection scheduling',() => {
       vi.advanceTimersByTime(400);drain()
       expect(gpu.decodes).toHaveLength(0)
       expect(JSON.parse(shelf.canvas.dataset.inspectionPan)[0]).toBe(40)
+      expect(shelf.canvas.dataset.inspectionCacheActive==='true').toBe(cached)
       release()
-      vi.advanceTimersByTime(160);drain()
-      vi.advanceTimersToNextTimer()
+      vi.advanceTimersByTime(159);drain()
+      expect(gpu.decodes).toHaveLength(0)
+      vi.advanceTimersByTime(1);drain()
+      if (!cached) vi.advanceTimersToNextTimer()
       expect(gpu.decodes).toHaveLength(1)
       pose.panX=0;move()
       gpu.decodes[0].resolve(true);await Promise.resolve()
@@ -148,6 +159,30 @@ describe('shelf presentation and synchronous projection scheduling',() => {
       gpu.decodes.forEach(({resolve})=>resolve(true));await Promise.resolve();drain()
       expect(shelf.canvas.dataset.highResolutionBooks).toBe('3')
       expect(shelf.canvas.dataset.bookQualityPending).toBe('0')
+    } finally {delete gpu.renderer.isWebGLRenderer;vi.useRealTimers()}
+  })
+
+  it('refreshes a retained hit projection when the viewport changes before a tap',async()=>{
+    await setupZoomBooks()
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+    vi.stubGlobal('innerWidth',390)
+    gpu.renderer.isWebGLRenderer=true
+    try {
+      const move=panX=>{
+        const pose={zoom:2.4,panX,panY:0}
+        shelf.beginInspectionGesture()
+        shelf.setInspectionView(pose,{moving:true,renderNow:true})
+        shelf.setInspectionView(pose,{renderNow:true})
+      }
+      move(0)
+      vi.advanceTimersByTime(70)
+      move(40)
+      expect(shelf.canvas.dataset.inspectionCacheActive).toBe('true')
+      const paints=renders()
+      height=620
+      shelf.getObjectAtPoint(210,200)
+      expect(renders()).toBeGreaterThan(paints)
+      expect(shelf.canvas.style.height).toBe('620px')
     } finally {delete gpu.renderer.isWebGLRenderer;vi.useRealTimers()}
   })
 
@@ -176,6 +211,14 @@ describe('shelf presentation and synchronous projection scheduling',() => {
       vi.advanceTimersByTime(200);drain()
       expect(gl.fenceSync).toHaveBeenCalledTimes(2)
       expect(shelf.canvas.dataset.highResolutionBooks).toBe('0')
+      const paints=renders()
+      expect(shelf.canvas.dataset.inspectionCacheActive).toBe('true')
+      const middle=stage.querySelector('[data-book-id="batch-1"]')
+      const {left,top,width,height}=middle.style
+      const x=20+parseFloat(left)+parseFloat(width)/2,y=60+parseFloat(top)+parseFloat(height)/2
+      expect(shelf.getObjectAtPoint(x,y)).toBe(middle)
+      expect(renders()).toBe(paints)
+      expect(gl.deleteSync).toHaveBeenCalledTimes(1)
       const checks=gl.clientWaitSync.mock.calls.length
       vi.advanceTimersByTime(1000);drain()
       expect(gl.clientWaitSync.mock.calls.length-checks).toBeLessThan(15)

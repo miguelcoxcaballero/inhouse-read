@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.50 — Selección de libros tras ampliar
+
+Al tocar un libro después de arrastrar la estantería ampliada, se reutilizan las posiciones ya calculadas. Si cambia el tamaño de la pantalla, se recalculan antes de seleccionar.
+
 ## 1.9.49 — Cambiar de dirección después del zoom
 
 Al volver a arrastrar la estantería, puedes cambiar de dirección mientras se preparan las texturas. En Android, la aplicación da prioridad al archivo que has abierto y reserva su hueco al volver al estante.
