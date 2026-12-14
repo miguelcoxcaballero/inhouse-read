@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.47 — Cambios de cuenta durante el arranque
+
+Si sales de Drive mientras se carga la sincronización, se cancelan las transferencias y los cambios de sala que esperaban a la cuenta anterior. Un cierre de sesión pendiente ya no borra una conexión posterior.
+
 ## 1.9.46 — Fondo de lectura durante la apertura de EPUB
 
 La página conserva el fondo de lectura mientras se prepara el contenido de un libro. El paginador mantiene sus dimensiones y la vista aparece al retirarse el indicador de carga.

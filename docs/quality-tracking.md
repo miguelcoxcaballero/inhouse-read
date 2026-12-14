@@ -792,3 +792,25 @@ En el vídeo público de la 1.9.41, `reading-journey.epub` en oscuro mostró una
 La prueba de 393 px de 1.9.42 registró inserciones a 3833 y 3085 ms pero falló por visibilidad en ambos intentos (151318126204). Se exige geometría visible del libro correcto y envío de la escena dentro de los primeros 8000 ms desde la navegación. Se conserva además la comprobación de visibilidad de Playwright y el presupuesto independiente del cierre. Los tiempos de envío no equivalen a presentación física.
 
 1.9.44 pasó 9639 pruebas unitarias, con 6 omitidas, y la verificación pública de PDF y EPUB. Se observaron 919 y 516 ms de apertura respectivamente en una sola ejecución. El arranque en frío de la sala sigue siendo lento.
+
+## 1.9.47 · Aislar las operaciones que esperan al módulo de sincronización
+
+### Cambio de sesión durante el arranque
+
+La protección de Rust empieza al entrar en el objeto nativo. Una operación solicitada antes del primer fotograma o durante la descarga de WASM podía llegar después de cerrar la sesión y conectar otra cuenta. Se reprodujo localmente con IndexedDB real, Rust y Drive simulado. En una petición de subida seguida inmediatamente de reset y cambio de perfil, se observó una reserva y una subida, y la ficha local quedó asociada a la segunda cuenta. También se inició una descarga y una sincronización de la sesión anterior. Esto demuestra el riesgo en la prueba, sin evidencia de transferencias indebidas en cuentas reales.
+
+Se comprueba la sesión antes de delegar en Rust. Los cambios de cuenta cancelan las operaciones de Drive, los avances de lectura y la aplicación de cambios de la biblioteca que esperaban al módulo. Una consulta de revisión antigua no puede reemplazar ni limpiar la consulta de la sesión actual. La eliminación de la copia local conserva su ruta independiente. Se mantiene la cancelación inmediata del proveedor OAuth. Repetir el cierre al crear el cliente futuro borraba credenciales posteriores en la prueba con almacenamiento simulado.
+
+Reproducción con `npx vitest run tests/unit/cloud-bridge-preload.test.js tests/unit/cloud-sync.test.js`. Los tres casos iniciales de transferencia y sincronización, los cinco de biblioteca y los dos de cliente Drive fallaron antes de sus respectivas correcciones. Se añadieron además dos casos de progreso. La prueba corregida exige cero reservas y cero subidas para la petición cancelada, que la ficha siga sin vincular y que sólo la petición del perfil activo consulte la cuenta. Las pruebas de cuenta no usan credenciales reales.
+
+### Estantería y producción
+
+En la web 1.9.43 se verificaron PDF en móvil claro y EPUB en tableta oscura, con apertura y vuelta de 1.398/7.046 ms y 1.680/4.794 ms respectivamente. Cero errores de página. Se revisaron las capturas y muestras de ambos vídeos. Hubo actividad gráfica paralela. La comprobación de GitHub también pasó.
+
+Se descartaron dos prototipos. Limitar a cuatro los recorridos anticipados de luces antes de compilar la escena completa reducía los recorridos de doce a cuatro en la prueba, pero en dos comparaciones de 1.000 libros el primer envío pasó de 23.000 a 22.398 ms y de 22.592 a 32.513 ms. En la segunda ejecución hubo una diferencia en la reutilización del entorno de iluminación. Con 36 libros pasó de 3.956 a 4.956 y de 7.344 a 10.924 ms. El otro prototipo aplazaba hasta dos cuadros intermedios del asentamiento inicial sin interacción. Pasó dos de tres recorridos completos de regreso nativo, frente a tres de tres en la repetición de control 1.9.45. El control también había fallado antes de esa serie. En una traza en frío se registró el primer envío a 3.870 ms y una tarea hasta 9.141 ms, con varios cuadros de física. Se conserva la distinción entre enviar el cuadro, poder interactuar y verlo presentado. Los objetivos globales continúan sin verificar.
+
+### Validación conjunta sobre 544d7f8
+
+1.9.45 se subió a main, pero su despliegue 49193733504 se detuvo antes de publicar al superar los 30 s de cierre tras importar en frío (cold-reader-return-readiness:327). No hay verificación pública de esa versión. La 1.9.47 incluye sus cambios y la protección de EPUB oscuro de la 1.9.46. No se tocaron los umbrales de las pruebas.
+
+Pasaron 209 pruebas unitarias en 16 archivos, con 70 escenarios diferenciales de sincronización y 120 de Drive. La compilación final (shell b8124be486af) pasó ocho recorridos de Chromium sin reintentos en 3,1 min. Cubren dos pestañas con un único original, recuperación de PDF y EPUB, respuesta de subida perdida, descarga parcial, visibilidad del lomo a los 3.901 ms, fondo oscuro al abrir EPUB y arranque con perfil previo. Pasaron también los dos recorridos de importación en frío con y sin notificaciones y el límite de cierre de 30 s. No se ha descartado la intermitencia en CI. Las dos pestañas, las cuentas simuladas y el puente Android simulado no validan por sí solos dispositivos físicos distintos ni la red de producción. Las diez categorías globales siguen sin verificación completa.
