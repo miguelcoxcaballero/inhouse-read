@@ -109,7 +109,9 @@ function reloadInto(latest, location) {
 
 /** True when the deployed index.html is a newer app and a reload into it has started. */
 function openIfNewer(html, location, canReload) {
-  if (typeof html !== 'string' || !startedFrom) return false
+  // A cached or already buffered response may finish after disconnection.
+  // Leave the reload guard untouched until the online check can navigate.
+  if (typeof html !== 'string' || !startedFrom || globalThis.navigator?.onLine === false) return false
   const latest = extractShellSignature(html, location.href)
   if (!freshness.newer(latest)) return false
   // The offline shell starts fetching the deploy now rather than when the
@@ -153,11 +155,11 @@ export function initContentFreshnessChecks({ isIdle = () => true, location = win
   const check = () => {
     if (navigator.onLine !== false && canReload()) return checkContentFreshness({ location, canReload })
   }
-  // Suspend the timer itself while backgrounded or offline. Keep the
+  // Suspend the timer while reading, backgrounded or offline. Keep the
   // launch policy separate so an uncontrolled first visit makes no request.
   let timer = null
   const updateTimer = () => {
-    if (document.visibilityState !== 'visible' || navigator.onLine === false) {
+    if (document.visibilityState !== 'visible' || navigator.onLine === false || !isSafeToReload()) {
       if (timer !== null) clearInterval(timer)
       timer = null
     } else if (timer === null) {
@@ -168,6 +170,10 @@ export function initContentFreshnessChecks({ isIdle = () => true, location = win
     updateTimer()
     return check()
   }
+  // The reader is mounted once. Closing it only restarts the interval so
+  // a network check cannot interrupt the return animation.
+  const reader = document.getElementById('reader-screen')
+  if (reader) new MutationObserver(updateTimer).observe(reader, { attributes:true, attributeFilter:['hidden'] })
   document.addEventListener('visibilitychange', resume)
   window.addEventListener('offline', updateTimer)
   window.addEventListener('online', resume)

@@ -120,6 +120,41 @@ describe('checking the deployed app at launch', () => {
     }
   })
 
+  it('parks the update interval for the entire reading session, including reconnects', async () => {
+    const reader = document.createElement('section')
+    reader.id = 'reader-screen'
+    reader.hidden = true
+    document.body.append(reader)
+    const clear = vi.spyOn(globalThis, 'clearInterval').mockImplementation(() => {})
+    await start(deployed('main-AAA.js'))
+    fetch.mockClear()
+    reader.hidden = false
+    await Promise.resolve()
+    expect(clear).toHaveBeenCalledWith(0)
+    window.dispatchEvent(new Event('online'))
+    window.dispatchEvent(new Event('focus'))
+    expect(setInterval).toHaveBeenCalledOnce()
+    reader.hidden = true
+    await Promise.resolve()
+    expect(setInterval).toHaveBeenCalledTimes(2)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('does not navigate offline when a delayed deployment reply arrives', async () => {
+    let answer
+    await start(deployed('main-AAA.js'))
+    fetch.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    const pending = intervalCheck()
+    navigator.onLine = false
+    answer({ ok:true, text:async () => deployed('main-BBB.js') })
+    await pending
+    expect(location.reload).not.toHaveBeenCalled()
+    navigator.onLine = true
+    fetch.mockResolvedValue({ ok:true, text:async () => deployed('main-BBB.js') })
+    await listeners.find(([type]) => type === 'online')[1]()
+    expect(location.reload).toHaveBeenCalledOnce()
+  })
+
   it('checks again when idle and never reloads if the shelf became busy during the request', async () => {
     let idle = false, answer
     await start(deployed('main-AAA.js'), { isIdle:() => idle })
