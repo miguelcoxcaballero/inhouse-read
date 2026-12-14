@@ -129,3 +129,24 @@ describe('account switches before the first cloud module load', () => {
     } finally { poll.mockRestore() }
   })
 })
+
+describe('Drive bootstrap cancellation', () => {
+  it.each(['cancelDriveConnection', 'signOutDrive'])('%s cancels queued reads without invalidating the next sign-in', async action => {
+    const drive = await import('../../src/js/drive-client.js')
+    const read = vi.spyOn(ui.RustDriveClient.prototype, 'getDriveProfile').mockResolvedValue({ id:'new' })
+    try {
+      const old = drive.getDriveProfile()
+      drive[action]()
+      const session = JSON.stringify({ accessToken:'new-session', expiresAt:Date.now()+3_600_000 })
+      localStorage.setItem('ihr_drive_session_v2', session)
+      const current = drive.getDriveProfile()
+      runtime.release()
+      const [previous, fresh] = await Promise.allSettled([old, current])
+      expect(localStorage.getItem('ihr_drive_session_v2')).toBe(session)
+      expect(previous.status).toBe('rejected')
+      expect(previous.reason.message).toMatch(/conexión de Google ha cambiado/)
+      expect(fresh).toEqual({ status:'fulfilled', value:{ id:'new' } })
+      expect(read).toHaveBeenCalledOnce()
+    } finally { read.mockRestore() }
+  })
+})

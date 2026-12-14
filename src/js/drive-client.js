@@ -114,11 +114,21 @@ const host = {
 
 let native = null
 let loading = null
+let connectionEpoch = 0
 function ready() {
   if (native) return Promise.resolve(native)
   return loading ||= cloudModule().then(ui => native ||= new ui.RustDriveClient(host)).finally(() => { loading = null })
 }
-const later = name => (...args) => native ? native[name](...args) : ready().then(client => client[name](...args))
+// Cancel requests at the point of sign-out. Replaying a sign-out on a
+// future client could erase credentials obtained after the original request.
+const later = name => (...args) => {
+  if (native) return native[name](...args)
+  const epoch = connectionEpoch
+  return ready().then(client => {
+    if (connectionEpoch !== epoch) throw new Error('La conexión de Google ha cambiado.')
+    return client[name](...args)
+  })
+}
 
 // MainActivity relays the custom-scheme callback; the persisted transaction survives a recreated WebView,
 // so a callback that arrives before the module is in memory is handled as soon as it is.
@@ -126,15 +136,15 @@ globalThis.handleInhouseNativeOAuth = payload => { oauthHost.handleCallback(payl
 
 export function requestDriveAccess(options) { return oauthHost.requestDriveAccess(options) }
 export function cancelDriveConnection(message) {
-  oauth.cancel();
-  if (native) native.cancelDriveConnection(message);
-  else loading?.then(client => client.cancelDriveConnection(message));
+  connectionEpoch++
+  oauth.cancel()
+  native?.cancelDriveConnection(message)
 }
 export function signOutDrive() {
+  connectionEpoch++
   oauth.signOut(); clearToken(); localStorage.removeItem(PROFILE_KEY);
   localStorage.removeItem(PKCE_VERIFIER_KEY);
-  if (native) native.signOutDrive();
-  else loading?.then(client => client.signOutDrive());
+  native?.signOutDrive()
 }
 
 export const getOrCreateReadFolder = later('getOrCreateReadFolder')
