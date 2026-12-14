@@ -1846,4 +1846,7 @@ body.is-closing-reader .screen { pointer-events:none; }
 .ihr-relief-card.is-selected { background:none; box-shadow:none; }
 
 /* A validated local first paint stays only until the live scene has drawn. */
+/* When the native reader opens before the first room, its retained page
+   covers the return slot. Avoid animating a second loader underneath. */
+body.is-closing-reader:has(.ihr-reader-return-page) .ihr-library-loading { display:none; }
 .has-launch-preview .ihr-library-loading { visibility:hidden; }

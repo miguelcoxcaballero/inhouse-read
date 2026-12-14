@@ -52,6 +52,21 @@ describe('Android file intent inbox', () => {
     expect(bridge.acknowledge).toHaveBeenCalledWith('book-1')
     stop()
   })
+  it('retains the original when a missing last chunk would decode as three valid bytes', async () => {
+    const bridge = inbox()
+    bridge.readChunk.mockReturnValueOnce('JVA=').mockReturnValueOnce(null)
+    const onError = vi.fn(), onFile = vi.fn()
+    const stop = initAndroidFileImports({bridge,onFile,onError})
+    try {
+      await vi.waitFor(() => expect(onFile.mock.calls.length + onError.mock.calls.length).toBe(1))
+      expect(onFile).not.toHaveBeenCalled()
+      expect(bridge.acknowledge).not.toHaveBeenCalled()
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(bridge.acknowledge).toHaveBeenCalledOnce())
+      expect([...new Uint8Array(await onFile.mock.calls[0][0].arrayBuffer())]).toEqual([37,80,68,70,45])
+    } finally { stop() }
+  })
+
   it('rejects incomplete transfers instead of importing a corrupt book', async () => {
     const bridge = inbox()
     bridge.readChunk.mockReturnValue('')
@@ -84,6 +99,97 @@ describe('Android file intent inbox', () => {
 })
 
 describe('Android inbox clock', () => {
+  it('uses the native notification with no idle polling, and resumes an import deferred by the reader', async () => {
+    vi.useFakeTimers()
+    const bridge = inbox()
+    const entries = bridge.pending.getMockImplementation()
+    bridge.pending.mockReturnValue('[]')
+    bridge.hasInboxNotifications = () => true
+    const schedulePoll = vi.fn()
+    const reader = document.createElement('section')
+    const onFile = vi.fn()
+    const stop = initAndroidFileImports({bridge,onFile,schedulePoll,transitionNodes:[reader],
+      canImport:() => !reader.classList.contains('opening')})
+    try {
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(schedulePoll).not.toHaveBeenCalled()
+      expect(bridge.pending).toHaveBeenCalledTimes(1)
+      reader.classList.add('opening')
+      bridge.pending.mockImplementation(entries)
+      document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(bridge.pending).toHaveBeenCalledTimes(1)
+      reader.classList.remove('opening')
+      await vi.advanceTimersByTimeAsync(20)
+      expect(onFile).toHaveBeenCalledOnce()
+      expect(bridge.acknowledge).toHaveBeenCalledWith('book-1')
+      stop()
+      document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(bridge.pending).toHaveBeenCalledTimes(2)
+    } finally { stop(); vi.useRealTimers() }
+  })
+
+  it('coalesces a hidden inbox notification with the foreground retry', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const bridge = inbox()
+    bridge.hasInboxNotifications = () => true
+    bridge.pending.mockReturnValue('[]')
+    const stop = initAndroidFileImports({bridge,onFile:vi.fn()})
+    try {
+      document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+      await Promise.resolve()
+      expect(bridge.pending).not.toHaveBeenCalled()
+      visibility.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await Promise.resolve()
+      expect(bridge.pending).toHaveBeenCalledOnce()
+    } finally { stop(); visibility.mockRestore() }
+  })
+
+  it('resumes a single batch interrupted by a reader transition without another intent', async () => {
+    const reader = document.createElement('section')
+    const queue = ['first','second'].map(id => ({id, name:id+'.pdf', size:1, mimeType:'application/pdf'}))
+    const bridge = {
+      hasInboxNotifications:() => true,
+      pending:vi.fn(() => JSON.stringify(queue)),
+      readChunk:() => 'JQ==',
+      acknowledge:vi.fn(() => queue.shift())
+    }
+    const onFile = vi.fn().mockImplementationOnce(() => { reader.classList.add('opening') })
+    const stop = initAndroidFileImports({bridge, onFile, transitionNodes:[reader],
+      canImport:() => !reader.classList.contains('opening')})
+    try {
+      await vi.waitFor(() => expect(bridge.acknowledge).toHaveBeenCalledOnce())
+      expect(bridge.pending).toHaveBeenCalledOnce()
+      reader.classList.remove('opening')
+      await vi.waitFor(() => expect(bridge.acknowledge.mock.calls).toEqual([['first'],['second']]))
+      expect(bridge.pending).toHaveBeenCalledTimes(2)
+      expect(onFile.mock.calls.map(([file]) => file.name)).toEqual(['first.pdf','second.pdf'])
+    } finally { stop() }
+  })
+
+  it('drains a notification received while an earlier native file is being stored', async () => {
+    const first = {id:'first',name:'First.pdf',mimeType:'application/pdf',size:1}
+    const second = {...first,id:'second',name:'Second.pdf'}
+    const queue = [first]
+    const bridge = {hasInboxNotifications:() => true, pending:() => JSON.stringify(queue),
+      readChunk:() => 'JQ==', acknowledge:vi.fn(id => queue.splice(queue.findIndex(entry => entry.id === id),1))}
+    let finish
+    const onFile = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const stop = initAndroidFileImports({bridge,onFile})
+    try {
+      await vi.waitFor(() => expect(onFile).toHaveBeenCalledOnce())
+      queue.push(second)
+      document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+      document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+      await Promise.resolve()
+      finish()
+      await vi.waitFor(() => expect(bridge.acknowledge.mock.calls).toEqual([['first'],['second']]))
+      expect(onFile.mock.calls.map(([file])=>file.name)).toEqual(['First.pdf','Second.pdf'])
+    } finally { stop() }
+  })
+
   for (const initiallyHidden of [true, false]) {
     it(`suspends ticks and drains once on return (initially hidden: ${initiallyHidden})`, async () => {
       vi.useFakeTimers()
@@ -132,10 +238,30 @@ describe('Android inbox clock', () => {
 })
 
 describe('cold reader warmup', () => {
+  it('uses the empty startup check once until a native notice and detaches on stop', async () => {
+    const bridge = inbox()
+    bridge.hasInboxNotifications = () => true
+    bridge.pending.mockReturnValueOnce('[]')
+    const onFile = vi.fn(), prefetch = vi.fn()
+    const stop = initAndroidFileImports({bridge,onFile,prefetch})
+    try {
+      expect(bridge.pending).toHaveBeenCalledOnce()
+      expect(prefetch).not.toHaveBeenCalled()
+      document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+      await vi.waitFor(() => expect(bridge.acknowledge).toHaveBeenCalledOnce())
+      expect(bridge.pending).toHaveBeenCalledTimes(2)
+      expect(onFile).toHaveBeenCalledOnce()
+    } finally { stop() }
+    const cancel = initAndroidFileImports({bridge,onFile,prefetch})
+    cancel()
+    document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+    await Promise.resolve()
+    expect(bridge.pending).toHaveBeenCalledTimes(3)
+  })
   it('only looks at metadata for a visible pending intent', () => {
     const bridge = inbox(), warm = vi.fn()
     warmPendingAndroidReader(warm, bridge)
-    expect(warm).toHaveBeenCalledOnce()
+    expect(warm).toHaveBeenCalledWith(expect.objectContaining({name:"Book.pdf", mimeType:"application/pdf"}))
     expect(bridge.pending).toHaveBeenCalledOnce()
     expect(bridge.readChunk).not.toHaveBeenCalled()
     expect(bridge.acknowledge).not.toHaveBeenCalled()

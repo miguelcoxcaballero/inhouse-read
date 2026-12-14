@@ -270,23 +270,65 @@ test('scene frame cost', async ({ page }) => {
       const scene = await seed(fresh, mode);
       if (name === 'pan') await preparePan(fresh,scene);
       if (name === 'pan' && TRACE_PAN) await scene.evaluate(canvas => {
-        const samples = [];
+        // Observe input delivery and the first changed pan committed after it.
+        // Neither the MutationObserver nor rAF establishes physical presentation.
+        const samples = [], delivery = [], commits = [], tasks = [];
+        let pending = null, superseded = 0, lastPan = canvas.dataset.inspectionPan;
+        const move = event => {
+          if (!event.isTrusted || event.pointerType !== 'touch') return;
+          delivery.push(performance.now() - event.timeStamp);
+          if (pending !== null) superseded++;
+          pending = event.timeStamp;
+        };
+        const end = () => {
+          if (pending !== null) superseded++;
+          pending = null;
+        };
+        window.addEventListener('pointermove', move, {capture:true, passive:true});
+        window.addEventListener('pointerup', end, true);
+        window.addEventListener('pointercancel', end, true);
+        const collect = entries => {
+          for (const entry of entries) tasks.push({start:entry.startTime, ms:entry.duration});
+        };
+        const longTasks = new PerformanceObserver(list => collect(list.getEntries()));
+        longTasks.observe({type:'longtask'});
         const read = () => {
           const { inspectionCompositorFrames, inspectionCacheActive, inspectionCacheMissReason, inspectionDirtySource,
             inspectionPan, inspectionSnapshotResolution, inspectionMoving, snapshotRenderCount, renderCount } = canvas.dataset;
-          samples.push({at:performance.now(),inspectionCompositorFrames,inspectionCacheActive,inspectionCacheMissReason,
+          const at = performance.now();
+          if (inspectionPan !== lastPan && pending !== null) {
+            commits.push(at - pending);
+            pending = null;
+          }
+          lastPan = inspectionPan;
+          samples.push({at,inspectionCompositorFrames,inspectionCacheActive,inspectionCacheMissReason,
             inspectionDirtySource,inspectionPan,inspectionSnapshotResolution,inspectionMoving,snapshotRenderCount,renderCount});
         };
         const observer = new MutationObserver(read);
         observer.observe(canvas,{attributes:true,attributeFilter:['data-render-count','data-inspection-cache-miss-reason']});
         read();
-        window.readPanTrace = () => { observer.disconnect(); return samples; };
+        window.readPanTrace = () => {
+          observer.disconnect();
+          window.removeEventListener('pointermove', move, true);
+          window.removeEventListener('pointerup', end, true);
+          window.removeEventListener('pointercancel', end, true);
+          end();
+          collect(longTasks.takeRecords());
+          longTasks.disconnect();
+          const summary = values => {
+            values.sort((a,b) => a-b);
+            const rank = q => values.length ? Number(values[Math.ceil(q*values.length)-1].toFixed(3)) : null;
+            return {samples:values.length,p50:rank(.5),p95:rank(.95),p99:rank(.99)};
+          };
+          return {panTrace:samples, pointerDeliveryMs:summary(delivery), pointerToChangedPanMs:summary(commits),
+            movesWithoutSeparateCommit:superseded, longTasks:tasks};
+        };
       });
       const session = await context.newCDPSession(fresh);
       await session.send('Profiler.enable');
       const rate = name === 'drag' ? DRAG_THROTTLE : THROTTLE;
       const result = await measured(fresh, session, () => scenarios[name](fresh), rate);
-      if (name === 'pan' && TRACE_PAN) result.panTrace = await fresh.evaluate(() => window.readPanTrace());
+      if (name === 'pan' && TRACE_PAN) Object.assign(result, await fresh.evaluate(() => window.readPanTrace()));
       results.push({ name, round, throttle:rate, ...result, renders:Number(await scene.getAttribute('data-render-count')) });
       await save(results);
       await session.detach();

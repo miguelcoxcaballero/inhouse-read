@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.38 — Importación de archivos en Android
+
+Con un puente Android compatible con avisos, la cola de libros de Archivos continúa cuando termina la transición del lector. Si el puente devuelve un bloque ausente, el lector conserva el original para reintentar la importación. Los cambios nativos que permiten recibir avisos en lugar de consultar la cola cada segundo requieren una futura actualización de la aplicación Android.
+
 ## 1.9.37 — Una sola comprobación de tamaño por libro
 
 Al dibujar la biblioteca se comprueba una sola vez por libro si ya se conoce el tamaño del lomo. La distribución, las acciones de apertura o reintento y el estado de la estantería usan ese mismo resultado.

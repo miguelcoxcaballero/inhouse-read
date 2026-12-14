@@ -44,9 +44,10 @@ def register_book_imports(project_dir: Path, package_id: str, repo_root: Path):
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
     java_dir = root / "java" / Path(*package_id.split("."))
     java_dir.mkdir(parents=True, exist_ok=True)
-    (java_dir / "BookImportBridge.java").write_text(
-        (repo_root / "android/BookImportBridge.java").read_text(encoding="utf-8")
-        .replace("__PACKAGE__", package_id), encoding="utf-8")
+    for filename in ("BookImportBridge.java", "BookImportChunks.java"):
+        (java_dir / filename).write_text(
+            (repo_root / "android" / filename).read_text(encoding="utf-8")
+            .replace("__PACKAGE__", package_id), encoding="utf-8")
     java_file = java_dir / "MainActivity.java"
     kotlin_file = root / "kotlin" / Path(*package_id.split(".")) / "MainActivity.kt"
     if java_file.exists():

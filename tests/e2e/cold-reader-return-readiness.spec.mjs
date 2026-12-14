@@ -270,20 +270,20 @@ async function observeBeforeBack(page, bookId) {
   },bookId);
 }
 
-test('a cold native import retains its real page while the first cover analysis delays the return slot', async ({page},testInfo) => {
+for (const notified of [false,true]) test('a cold native import retains its real page while the first cover analysis delays the return slot' + (notified ? ' with notifications' : ''), async ({page},testInfo) => {
   test.setTimeout(90_000); // new functional case: boot/import + deliberate gate + full real close
   await testInfo.attach('cold-return-compiled-fixture.json',{body:JSON.stringify(fixtureMeta),contentType:'application/json'});
   const errors=[];page.on('pageerror',error => errors.push(error.message));
   const bytes=[...await readFile('tests/e2e/fixtures/tiny.pdf')];
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.addInitScript(bytes => {
+  await page.addInitScript(({bytes,notified}) => {
     localStorage.setItem('inhouse-read-reading-preferences',JSON.stringify({theme:'paper',pdfMode:'original',brightness:100}));
     const inbox=[{id:'22222222-2222-2222-2222-222222222222',name:'Cold_Return_Readiness.pdf',mimeType:'application/pdf',size:bytes.length}];
     window.__coldImportAcks=[];
-    window.InhouseBookImports={pending:() => JSON.stringify(inbox),
+    window.InhouseBookImports={...(notified ? {hasInboxNotifications:()=>true} : {}),pending:() => JSON.stringify(inbox),
       readChunk:(_id,offset) => btoa(String.fromCharCode(...bytes.slice(offset,offset+64))),
       acknowledge:id => {window.__coldImportAcks.push(id);inbox.splice(0,1);} };
-  },bytes);
+  },{bytes,notified});
   await page.goto(appUrl);
   try {
     await expect(page.locator('.pdf-page-canvas')).toBeVisible();
@@ -304,25 +304,25 @@ test('a cold native import retains its real page while the first cover analysis 
   },{timeout:20_000}).toBe(true);
   const before=await storedFixture(page);
   expect(before.bytes).toEqual(bytes);expect(before.words).toBe(4);expect(before.hasSavedAppearance).toBe(false);
-  // The Android importer is Rust (rust-ui/src/android_import.rs) and its module is not fetched before the shelf has
-  // drawn its first live frame (cloud-native.js `cloudModule`): the room of the boot library therefore exists when the
-  // import begins. The actual cold native shelf gate is what follows: the stored book gets no slot while it is read.
-  await expect(page.locator('.ihr-bookshelf')).toHaveCount(1);
+  // A notified cold open starts the reader before constructing any room.
+  // Legacy shells keep their boot room. Neither may give the book a slot yet.
+  await expect(page.locator('.ihr-bookshelf')).toHaveCount(notified ? 0 : 1);
   await expect(page.locator('.ihr-spine')).toHaveCount(0);
   expect(instrumentedModules).toBeGreaterThan(0);
   await observeBeforeBack(page,before.id);
   await page.locator('#reader-back').click();
   try {
     await page.waitForFunction(() => window.__coldReturnProbe.analysisCalls===1);
-    // Both frames occur with the analysis entry deliberately held: the boot room is still the one painted before the
-    // import (no slot, no loader over it) and the reader's own page covers it. They expose
+    // Both frames occur with analysis held and the reader page covering
+    // the still empty return slot. They expose
     // the old return-false/finally-removes-overlay race without a timed sleep.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const held=await page.evaluate(() => window.__coldReturnProbe.heldFacts());
     await testInfo.attach('cold-return-delayed-analysis.json',{body:JSON.stringify({before,held}),contentType:'application/json'});
     expect(held).toMatchObject({analysisCalls:1,released:false,closingSeen:true,closing:true,pageLeaving:false,
       overlayAttached:true,overlayPainted:true,retainedPixels:true,sameReaderPixels:true,
-      prematureRemoval:false,handoffBeforeRelease:false,semanticSlots:0,rooms:1,loader:false,flyouts:0});
+      prematureRemoval:false,handoffBeforeRelease:false,semanticSlots:0,rooms:notified ? 0 : 1,loader:notified,flyouts:0});
+    await expect(page.locator('.ihr-library-loading')).toBeHidden();
   } finally { await page.evaluate(() => window.__coldReturnProbe.release()); }
   await expect(page.locator('body')).not.toHaveClass(/is-closing-reader/,{timeout:30_000});
   const room=page.locator('.ihr-bookshelf-scene');

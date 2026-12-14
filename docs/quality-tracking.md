@@ -596,3 +596,42 @@ Ocho casos de Chromium pasaron a la primera con un trabajador en 350 s. Se verif
 La clasificación consultaba el estado en dos recorridos de todos los libros y otra vez para crear cada fila pendiente. En un modelo de 10.000 libros con 2.500 pendientes, las llamadas pasaron de 22.500 a 10.000 con el mismo orden y resultados. El nuevo vector de pares en Rust vive solo durante el renderizado. El ensayo del módulo compilado comprueba los cuatro estados, el lomo visible y los botones. No se infiere un tiempo de apertura a partir del conteo. Se registran también los tiempos de creación de estantería, lomo, canvas y envío en la prueba de 393 px que agotó el plazo original en 1.9.31.
 
 La [web 1.9.35](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49178012315/job/151291866254) abrió PDF y EPUB en 1.403 y 1.530 ms respectivamente. Pasaron 9.601 pruebas unitarias y se omitieron seis. En la prueba de movimiento de dos dispositivos de 1.9.33 se registraron siete archivos para seis libros locales, antes de incorporar la recuperación del identificador de Drive en 1.9.34. Comprobar si reaparece en versiones posteriores.
+
+## Candidato Android · Lectura nativa de archivos pendientes
+
+El puente Android abría el archivo temporal y reservaba otro bloque de 192 KiB en cada lectura. El lector conserva un descriptor y reutiliza un bloque, busca la posición cuando se reintenta un desplazamiento y libera el descriptor al llegar al final, descartar el archivo o cerrar la actividad. El archivo temporal se borra después de confirmar el retiro de la cola nativa.
+
+En un JVM 21 se alternaron cinco parejas de 512 bloques para un archivo de 96 MiB en caché. Los bytes Base64 coincidieron en todas las pasadas. El codificador recibió 512 → 1 buffers distintos. La mediana de lectura y codificación acumulada fue 186,66 → 182,25 ms. Las medianas de P95 y P99 por bloque fueron 0,507 → 0,506 ms y 0,706 → 0,678 ms. Se conserva el dato de asignaciones. La duración incluye ruido del entorno y usa el codificador JVM. Falta cronometrar el puente WebView y medir memoria residente en Android.
+
+`python .github/scripts/test_book_import_chunks.py` usa archivos reales y el lector de producción. Comprueba el último bloque, el rebobinado, el reemplazo de archivo activo, el descarte y el cierre. Pasaron también las 22 pruebas del contenedor Android y las ocho del reloj PCM con el compilador Eclipse sobre Java 21. Los dos fuentes se compilaron contra clases Android API 19. Esta comprobación local no genera un APK ni cambia el instalador.
+
+En el puente con notificaciones se reproduce una interrupción de lote. El primer libro cambia la clase del lector durante la apertura y la siguiente entrada pierde su turno. Antes solo se confirmaba el primero. Ahora la comprobación previa a cada archivo recuerda la interrupción. Al terminar la transición se lee la cola una vez más y se confirman los dos originales en orden, una vez cada uno. En 60 segundos de reloj simulado en reposo solo hay una lectura inicial. Los puentes antiguos conservan el sondeo en primer plano.
+
+Pasaron 98 pruebas en ocho suites, incluidas 300 colas comparadas con el importador anterior. Una primera ejecución tuvo un fallo de espera en la prueba de controles al restaurar la lectura, donde se sustituye el importador. La repetición sin modificar código ni plazos pasó. Queda por determinar su frecuencia bajo carga.
+
+Una notificación recibida en segundo plano provocaba dos consultas consecutivas al recuperar el foco si la cola estaba vacía. La reproducción falló con dos llamadas en lugar de una. Ahora el reintento de Rust en primer plano absorbe la notificación diferida, salvo que haya una importación activa. Pasaron 50 pruebas de importación e inicio, incluida la regresión.
+
+Una prueba de inyección de fallos devolvió `null` desde el puente cuando quedaban tres bytes. Convertir ese valor a la cadena «null» generaba tres bytes Base64 válidos (158, 233, 101). El tamaño coincidía y se entregaba al lector un archivo modificado. Ahora el decodificador exige una cadena. El fallo conserva la entrada y el siguiente intento recupera los bytes originales. Pasaron 51 pruebas en cuatro suites. El puente Java normal devuelve cadenas y este fallo se reprodujo en un doble de prueba.
+
+### Ensayo descartado sobre 1.9.36 · Transformación del lienzo durante el paneo
+
+El prototipo conservaba el estilo de la sala y cambiaba solo la transformación entre dos muestras del mismo mosaico. También evitaba una segunda lectura de posición al cruzar el borde. Pasaron 45 pruebas. Se midieron dos parejas en orden inverso con `PERF_DPR=3 PERF_BOOKS=12 PERF_THROTTLE=4 PERF_SCENARIOS=pan PERF_ROUNDS=1 PERF_FRAMES=120 PERF_TRACE_PAN=1 PERF_OUT=/tmp/pan.json npx playwright test -c scripts/perf/scene-frame.config.mjs`. Cada pase tuvo 120 eventos táctiles entregados por Chromium con 120 cambios observados. El perfil registra el intervalo desde la marca temporal del puntero hasta que MutationObserver detecta el cambio de posición. Esto excluye el tiempo posterior hasta la presentación física.
+
+|Orden|Callbacks dentro de 8,33 ms|CPU P50 / P95 / P99 ms|Puntero a posición P50 / P95 / P99 ms|Tareas largas|
+|---|---:|---|---|---:|
+|Referencia|137/151|1,9 / 118,1 / 294,1|35,2 / 231,4 / 367,9|12|
+|Prototipo|139/160|1,1 / 98,2 / 285,6|43,8 / 238,8 / 422,7|17|
+|Prototipo|119/140|1,2 / 63,1 / 169,8|37,4 / 138,8 / 284,3|11|
+|Referencia|135/152|1,4 / 63,3 / 224,8|36,6 / 224,6 / 652,3|13|
+
+La mediana de CPU bajó en las dos parejas pero la mediana de latencia empeoró y el porcentaje de callbacks dentro del presupuesto bajó en ambas. Se incorpora solo la medición. La vista conserva el comportamiento de 1.9.36.
+
+## 2026-12-14 · Verificación web y arranque de Android
+
+[1.9.36 en Pages](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49180735729) se verificó en dos perfiles públicos con una segunda ejecución local del script desde un proxy. PDF móvil y EPUB de escritorio abrieron y regresaron sin errores. Frente a 1.9.34 coinciden los tres PNG de escritorio y el PDF abierto. En móvil se aprecian variaciones de la madera. El error absoluto medio normalizado fue 0,00353 al iniciar y 0,00488 al volver. No se ha establecido la causa.
+
+En el precursor Android fallaron dos pruebas. Había dos consultas iniciales a la cola vacía y el PDF comenzó a descargarse a los 8.719 ms (módulo del lector). Después de aprovechar la primera comprobación de la cola y anticipar la descarga con los metadatos de la intención, pasaron los siete recorridos y la solicitud empezó a los 324 ms. La página seguía apareciendo tarde al esperar la primera sala.
+
+En el arranque con avisos y un documento pendiente, el lector se inicia antes de construir la sala y conserva la página hasta que esté lista la primera ubicación. Se probó la salida si el módulo falla o llega después del cierre. La ruta anterior conserva la sala inicial. En la compilación 1.9.38 sobre 7294f86 pasaron 108 unitarias y los diez casos de Chromium en 240 s sin reintentos. La observación de página visible en el caso con portada retenida pasó de 11.082,5 a 1.106,5 ms desde la navegación. Los recorridos completos duraron 28.033 y 27.949 ms. El coste de crear la sala se desplaza al regreso. Los recorridos incluyen preparación, comprobaciones y un bloqueo intencionado del análisis. No permiten atribuir el tiempo restante al cierre ni certificar la latencia en Android.
+
+Queda abierto el [fallo del primer lomo en 1.9.34](https://github.com/miguelcoxcaballero/inhouse-read/actions/runs/49177084241/job/151280981324). Se reprodujo en 1.9.38 con 393 px y DPR 2,75. La primera inserción del lomo se observó a los 5.515 ms bajo carga y a los 4.248 ms en solitario, pero Playwright agotó los ocho segundos sin confirmar visibilidad. El caso no llegó a comprobar la vuelta del libro. Fiabilidad sigue NV.

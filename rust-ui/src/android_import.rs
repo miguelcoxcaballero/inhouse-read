@@ -1,19 +1,11 @@
 //! Consume the Android intent inbox without passing entire books as base64 strings: the pending
 //! entries are read chunk by chunk, handed over as one File and acknowledged only after the app
 //! has stored it. The native bridge, the timers and the page visibility stay behind host callbacks.
-//! `host`: `{bridge, onFile, onError, onActivity, canImport, pollMs, hidden, yieldTask, interval, clearInterval, listen}`.
+//! `host`: `{bridge, decodeChunk, onFile, onError, onActivity, canImport, pollMs, hidden, yieldTask, interval, clearInterval, listen}`.
 use std::{cell::{Cell,RefCell},rc::Rc};
 use wasm_bindgen::{prelude::*,JsCast};
 use js_sys::{Array,Function,Set,Uint8Array};
 use crate::cloud_host::*;
-
-#[wasm_bindgen]
-extern "C"{
- /// The platform's own base64 decoder, with its own errors.
- #[wasm_bindgen(js_name=atob,catch)]fn atob(value:&str)->Result<String,JsValue>;
-}
-/// `Uint8Array.from(atob(encoded), char => char.charCodeAt(0))`: the binary string as bytes.
-fn decode(encoded:&str)->Result<Vec<u8>,JsValue>{Ok(atob(encoded)?.chars().map(|symbol|symbol as u32 as u8).collect())}
 
 struct Core{host:JsValue,bridge:JsValue,busy:Cell<bool>,stopped:Cell<bool>,failures:Set,
  interval:RefCell<JsValue>,listener:RefCell<JsValue>,callbacks:RefCell<Vec<Closure<dyn FnMut()>>>}
@@ -77,9 +69,13 @@ impl Core{
   while offset<total{
    if self.stopped.get(){return Ok(false);}
    let encoded=call(&self.bridge,"readChunk",&[id,&offset.into()])?;
-   let bytes=decode(&string(&encoded))?;
-   if bytes.is_empty()||offset+bytes.len() as f64>total{return Err(error("No se pudo leer el archivo completo. Vuelve a abrirlo desde Archivos."));}
-   chunks.push(&Uint8Array::from(bytes.as_slice()));offset+=bytes.len() as f64;
+   // The decoded buffer belongs to the browser, without round-tripping the
+   // strings or bytes via WASM. The final File can share immutable Blob parts.
+   let bytes:Uint8Array=call(&self.host,"decodeChunk",&[&encoded])?.unchecked_into();
+   let count=f64::from(bytes.length());
+   if count==0.0||offset+count>total{return Err(error("No se pudo leer el archivo completo. Vuelve a abrirlo desde Archivos."));}
+   let part=construct("Blob",&[&Array::of1(&bytes).into()])?;
+   chunks.push(&part);offset+=count;
    settle(call(&self.host,"yieldTask",&[])).await?;
   }
   let kind=or(get(entry,"mimeType"),"application/octet-stream".into());

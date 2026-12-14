@@ -45,8 +45,8 @@ jobs:
           test -n "$KEYSTORE_BASE64"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/inhouse-read-release.jks"
 
-      - name: Check Android display verifier
-        run: python .github/scripts/test_verify_android_app.py && python .github/scripts/test_verify_android_background.py && python .github/scripts/test_android_shell.py && python .github/scripts/test_native_pcm_clock.py && python .github/scripts/test_verify_release_apk.py
+      - name: Check Android bridges and release verifiers
+        run: python .github/scripts/test_verify_android_app.py && python .github/scripts/test_verify_android_background.py && python .github/scripts/test_android_shell.py && python .github/scripts/test_native_pcm_clock.py && python .github/scripts/test_book_import_chunks.py && python .github/scripts/test_verify_release_apk.py
 
       - name: Build signed APK
         env:

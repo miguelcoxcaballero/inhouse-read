@@ -8,27 +8,41 @@ const pdf = [...readFileSync('tests/e2e/fixtures/tiny.pdf')]
 // needs a separate observation budget; ordinary runs retain 30 seconds.
 const returnTimeout = Number(process.env.ANDROID_IMPORT_RETURN_TIMEOUT_MS || 30_000)
 
-async function installInbox(page, cold) {
-  await page.addInitScript(({ bytes, cold }) => {
+async function installInbox(page, cold, notified = false) {
+  await page.addInitScript(({ bytes, cold, notified }) => {
     const entries = []
     const entry = { id:'11111111-1111-1111-1111-111111111111', name:'Android_Open_With.pdf', mimeType:'application/pdf', size:bytes.length }
     window.testImportAcks = []
-    window.testDeliverBook = (name = entry.name) => entries.push({ ...entry, name })
+    window.testImportPendingCalls = 0
+    window.testDeliverBook = (name = entry.name) => {
+      entries.push({ ...entry, name })
+      if (notified) document.dispatchEvent(new Event('inhouse-android-book-inbox'))
+    }
     window.InhouseBookImports = {
-      pending:() => JSON.stringify(entries),
+      ...(notified ? {hasInboxNotifications:() => true} : {}),
+      pending:() => { window.testImportPendingCalls++; return JSON.stringify(entries) },
       readChunk:(id, offset) => btoa(String.fromCharCode(...bytes.slice(offset, offset + 64))),
       acknowledge:id => { window.testImportAcks.push(id); entries.splice(0,1) }
     }
     if (cold) window.testDeliverBook()
-  }, { bytes:pdf, cold })
+  }, { bytes:pdf, cold, notified })
 }
 
-for (const cold of [true, false]) test(`Android Abrir con: importa los bytes exactos con la app ${cold ? 'cerrada' : 'abierta'}`, async ({ page }) => {
+for (const {cold,notified} of [{cold:true},{cold:false},{cold:true,notified:true},{cold:false,notified:true}]) test(
+  `Android Abrir con: importa los bytes exactos con la app ${cold ? 'cerrada' : 'abierta'}${notified ? ' y aviso nativo' : ''}`, async ({ page }) => {
   test.setTimeout(Math.max(60_000, returnTimeout * 2))
-  await installInbox(page, cold)
+  await installInbox(page, cold, notified)
   await page.goto(process.env.IHR_TEST_URL || '/')
   if (!cold) {
     await expect(page.locator('#home-screen')).toBeVisible()
+    if (notified) {
+      await page.waitForFunction(() => window.testImportPendingCalls > 0)
+      const idleCalls = await page.evaluate(async () => {
+        await new Promise(resolve => setTimeout(resolve,2200))
+        return window.testImportPendingCalls
+      })
+      expect(idleCalls).toBe(1)
+    }
     await page.evaluate(() => window.testDeliverBook())
   }
   await expect(page.locator('#reader-screen')).toBeVisible()

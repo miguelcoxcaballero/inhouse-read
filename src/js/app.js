@@ -24,7 +24,7 @@ import {
 import { initAndroidUpdateChecks, offerAvailableAndroidUpdate, closeAndroidUpdateSettings } from './android-update.js'
 import { initContentFreshnessChecks } from './content-freshness.js'
 import { registerOfflineShell, waitForRenderedShelf } from './offline-shell.js'
-import { initAndroidFileImports, warmPendingAndroidReader } from './android-file-import.js'
+import { initAndroidFileImports } from './android-file-import.js'
 import { createNativeImportShelfGate } from './native-import-shelf-gate.js'
 import { initReadingDisplay } from './reading-display.js'
 import { normalizeBookAuthor, normalizeBookTitle } from './book-title.js'
@@ -565,6 +565,8 @@ runAfterFirstFrame([
 ])
 initReadingDisplay()
 stopAndroidImports = initAndroidFileImports({
+  transitionNodes:[document.body, els.readerScreen],
+  prefetch: entry => { warmSelectedPdf(entry); readingExperience.prefetch() },
   onActivity: active => nativeImportShelfGate.setActive(active),
   canImport: () => !app.closingReader && !els.readerScreen.classList.contains('is-preparing'),
   onFile: file => {
@@ -573,8 +575,6 @@ stopAndroidImports = initAndroidFileImports({
   },
   onError: error => alert(`No se pudo importar el libro: ${error.message}`)
 })
-// Register the importer against the first shelf frame before warming the reader.
-warmPendingAndroidReader(() => readingExperience.prefetch())
 if (hasDriveSession() || isAndroidShell()) {
   syncLibraryToDrive({ silent: true }).catch(error => setDriveSyncStatus(`No se pudo sincronizar: ${error.message}`))
 }

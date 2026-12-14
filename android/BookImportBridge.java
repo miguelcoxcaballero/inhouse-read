@@ -14,7 +14,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -22,11 +22,14 @@ import java.util.concurrent.Executors;
 
 /** Copies temporary URI grants immediately, then transfers bytes in bounded chunks. */
 public final class BookImportBridge {
+    private static WeakReference<BookImportBridge> current = new WeakReference<>(null);
     private final Activity activity;
     private final WebView webView;
     private final SharedPreferences preferences;
     private final File directory;
+    private final BookImportChunks chunks = new BookImportChunks();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private volatile boolean closed;
 
     public BookImportBridge(Activity activity, WebView webView) {
         this.activity = activity;
@@ -34,9 +37,17 @@ public final class BookImportBridge {
         preferences = activity.getSharedPreferences("book-imports", 0);
         directory = new File(activity.getCacheDir(), "book-imports");
         directory.mkdirs();
+        synchronized (BookImportBridge.class) { current = new WeakReference<>(this); }
     }
 
-    public void close() { worker.shutdown(); }
+    public void close() {
+        closed = true;
+        synchronized (BookImportBridge.class) {
+            if (current.get() == this) current.clear();
+        }
+        chunks.close();
+        worker.shutdown();
+    }
 
     public void handleIntent(Intent intent) {
         if (intent == null) return;
@@ -105,11 +116,13 @@ public final class BookImportBridge {
             catch (Exception ignored) { }
         }
         try { entry.put("id", id); } catch (Exception ignored) { }
+        BookImportBridge target = null;
         synchronized (BookImportBridge.class) {
             JSONArray queue = queue();
             queue.put(entry);
-            preferences.edit().putString("pending", queue.toString()).commit();
+            if (preferences.edit().putString("pending", queue.toString()).commit()) target = current.get();
         }
+        if (target != null) target.notifyInbox();
     }
 
     private static String extensionForMime(String mime) {
@@ -131,14 +144,29 @@ public final class BookImportBridge {
         catch (Exception error) { return new JSONArray(); }
     }
 
+    private boolean trustedPageOnUiThread() {
+        String url = webView.getUrl();
+        Uri page = Uri.parse(url == null ? "" : url);
+        return "https".equals(page.getScheme()) && "miguelcoxcaballero.github.io".equals(page.getHost())
+            && page.getPath() != null && page.getPath().startsWith("/inhouse-read/");
+    }
+
+    private void notifyInbox() {
+        webView.post(() -> {
+            if (!closed && trustedPageOnUiThread()) {
+                webView.evaluateJavascript("document.dispatchEvent(new Event('inhouse-android-book-inbox'))", null);
+            }
+        });
+    }
+
+    @JavascriptInterface public boolean hasInboxNotifications() {
+        return true;
+    }
+
     private boolean trustedPage() {
         // getUrl belongs to the UI thread; JavascriptInterface runs on a worker.
         try {
-            java.util.concurrent.FutureTask<Boolean> check = new java.util.concurrent.FutureTask<>(() -> {
-                Uri page = Uri.parse(webView.getUrl() == null ? "" : webView.getUrl());
-                return "https".equals(page.getScheme()) && "miguelcoxcaballero.github.io".equals(page.getHost())
-                    && page.getPath() != null && page.getPath().startsWith("/inhouse-read/");
-            });
+            java.util.concurrent.FutureTask<Boolean> check = new java.util.concurrent.FutureTask<>(this::trustedPageOnUiThread);
             activity.runOnUiThread(check);
             return check.get(3, java.util.concurrent.TimeUnit.SECONDS);
         } catch (Exception error) { return false; }
@@ -157,11 +185,9 @@ public final class BookImportBridge {
             for (int i = 0; i < queue.length(); i++) if (id.equals(queue.optJSONObject(i).optString("id"))) known = true;
             if (!known) return "";
         }
-        try (RandomAccessFile input = new RandomAccessFile(new File(directory, id), "r")) {
-            input.seek(offset);
-            byte[] buffer = new byte[196608];
-            int count = input.read(buffer);
-            return count <= 0 ? "" : Base64.encodeToString(buffer, 0, count, Base64.NO_WRAP);
+        try {
+            return chunks.read(new File(directory, id), offset,
+                (buffer, count) -> Base64.encodeToString(buffer, 0, count, Base64.NO_WRAP));
         } catch (Exception error) { return ""; }
     }
 
@@ -174,8 +200,9 @@ public final class BookImportBridge {
                 JSONObject entry = queue.optJSONObject(i);
                 if (!id.equals(entry.optString("id"))) remaining.put(entry);
             }
-            preferences.edit().putString("pending", remaining.toString()).commit();
-            new File(directory, id).delete();
+            File source = new File(directory, id);
+            chunks.discard(source);
+            if (preferences.edit().putString("pending", remaining.toString()).commit()) source.delete();
         }
     }
 }
