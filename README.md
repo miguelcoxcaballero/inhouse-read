@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.56 — Verificación de Chromium ante fallos de instalación
+
+La verificación pública conserva las fuentes y dependencias de Chromium si el índice de paquetes de Microsoft rechaza el acceso. No se reintentan las pruebas del lector.
+
 ## 1.9.55 — Evaluación reproducible de calidad
 
 El [informe de calidad](docs/quality-evidence.md) separa diez dimensiones y registra dónde faltan pruebas. Incluye comprobaciones específicas del resaltado y el audio al cambiar de página, voz o velocidad.

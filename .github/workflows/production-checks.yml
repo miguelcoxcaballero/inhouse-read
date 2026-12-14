@@ -73,7 +73,7 @@ jobs:
       - name: Install the pinned Rust WASM toolchain
         run: rustup show active-toolchain
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: bash .github/scripts/install-test-browser.sh
       # Each shard has its own runner. Keep one software WebGL context active
       # on that runner, while the six runners finish the complete UI suite.
       # npm's pretest:e2e uses the same production build, including the legacy
@@ -125,7 +125,7 @@ jobs:
       - name: Install the pinned Rust WASM toolchain
         run: rustup show active-toolchain
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: bash .github/scripts/install-test-browser.sh
       - uses: actions/cache/restore@v4
         id: voices-cache
         with:
@@ -184,7 +184,7 @@ jobs:
       - name: Install the pinned Rust WASM toolchain
         run: rustup show active-toolchain
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: bash .github/scripts/install-test-browser.sh
       - uses: actions/cache/restore@v4
         id: voices-cache
         with:
