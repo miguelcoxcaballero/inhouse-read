@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.45 — Carga de bibliotecas grandes
+
+La estantería evita volver a pintar todos los lomos y portadas cuando las fuentes ya estaban disponibles. Los libros de la vista general comparten el dibujo de los cantos y conservan sus acabados individuales. Se mantiene la resolución de pantalla.
+
 ## 1.9.44 — Conservar los libros ante fallos de transferencia
 
 Si Android interrumpe el envío, entrega un bloque ilegible o supera el tamaño anunciado, se conserva la copia de la cola para volver a leerla desde el principio al regresar a la aplicación.

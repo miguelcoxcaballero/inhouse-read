@@ -743,3 +743,43 @@ La tarea de verificación de la web 1.9.39 agotó sus 20 minutos mientras GitHub
 Con el importador de referencia en memoria, cuatro fallos del segundo bloque (Base64 inválido, espacios, exceso de longitud y excepción de lectura) produjeron cuatro confirmaciones sin entregar ningún archivo. `BookImportBridge.acknowledge` elimina la copia de la cola tras guardar los metadatos. No hay constancia de pérdida de archivos de usuarios. La candidata clasifica como recuperables los fallos de transporte y construcción de Blob y File. Se conservan las reglas de rechazo de formato y permisos. Los cuatro casos de `android-file-import.test.js` requieren cero confirmaciones durante el fallo, reinicio desde cero y una sola entrega de los cinco bytes exactos. El ensayo diferencial mantiene el importador congelado y modela las respuestas de transporte fallidas en el lado de referencia.
 
 La 1.9.42 pasó 9629 pruebas unitarias, incluidas las 20 del reproductor web, y omitió 6. La web 1.9.41 respondió tras 1043,6 s de propagación. En el recorrido público se midieron 845 ms de apertura de PDF y 499 ms de EPUB. El ensayo de regreso a 393 px de 1.9.41 falló en el primer intento aunque registró el lomo a los 2936 ms y pasó al repetirlo. Fiabilidad sigue sin verificar.
+
+## 2026-12-14 · Bibliotecas grandes y texturas de la vista general
+
+### Producción 1.9.41
+
+GitHub Pages completó la publicación y la comprobación pública de los dos formatos (ejecuciones 49189732365 y 49187049871). En un perfil nuevo de Chromium con otra carga gráfica simultánea, el PDF claro de móvil abrió en 1.710 ms y volvió en 8.249 ms. El EPUB oscuro de tableta abrió en 2.370 ms y volvió en 6.588 ms. Cero errores de página. Se inspeccionaron las seis capturas y muestras de ambos vídeos. Siguen viéndose esperas largas antes de la estantería y del texto. No son tiempos de un dispositivo físico.
+
+### Medición reproducible de las reservas de WebGL
+
+Para cada compilación pública local, usar el mismo script con PERF_DIST apuntando al directorio dist. Repetir con 36 y 1.000 libros. Este modo toma una recarga sin limitar CPU, con lámpara y planta, 390 × 844 y WebGL por software. El PDF pequeño se replica con títulos distintos. No representa 1.000 documentos únicos con fotos.
+
+```sh
+PERF_BOOKS=1000 PERF_DPR=2.75 PERF_SPEC=startup PERF_TRACE_STORAGE=1 PERF_CAPTURE_SCENE=1 \
+PERF_PORT=4483 PERF_OUT=/tmp/storage.json npx playwright test -c scripts/perf/scene-frame.config.mjs
+```
+
+El observador suma los bytes solicitados por bufferData y texStorage2D, con los niveles de mipmap. El total vivo descuenta sustituciones y borrados explícitos. No mide memoria física, copias intermedias, renderbuffers, liberaciones del recolector ni consumo de energía. Las cantidades en la tabla son bytes. No hubo formatos desconocidos.
+
+|Libros|Cambio sobre 1.9.43|Texturas acumuladas|Texturas vivas|Buffers acumulados|Reservas de color de lomo de 64 × 256|
+|---:|---|---:|---:|---:|---:|
+|36|Referencia|76050560|52221128|1596972|72|
+|36|Fuentes|61466096|52221128|1550892|36|
+|1000|Referencia|862393072|448024104|21895452|2000|
+|1000|Fuentes|457269072|448024104|20615452|1000|
+
+Con 1.000 libros el navegador anunció que las fuentes seguían cargando, pero no cambió ninguna de las ocho caras cargadas observadas. Esperar el final de la maquetación provocaba regenerar tanto los lomos como las cubiertas sin foto. Comparamos las identidades y estados de las fuentes antes del dibujo y al resolverse la promesa de disponibilidad. Una cara nueva, sustituida o modificada sigue provocando el repintado. Si sólo faltaba la maquetación, se permite presentar las fotos ya decodificadas sin rehacer el texto.
+
+Los PNG de control y del primer cambio coinciden píxel a píxel en ambos tamaños de biblioteca, 1.073 × 2.321, con el lienzo 3D de 1.073 × 2.154. Con 1.000 libros ambas pruebas contaron 24 dibujados y 6.150 llamadas de dibujo en el cuadro final. Se evitaron 405.124.000 bytes de reservas acumuladas, sin cambio en las texturas vivas. El primer envío a dibujar tardó 34.618 y 34.747 ms respectivamente. Hubo otras tareas en la máquina durante ambas mediciones. La observación de carga con CPU limitada 4× en 1.9.43 dio 111.485 ms hasta el primer envío y una tarea de 49.891 ms. Queda pendiente reducir el coste inicial. El experimento de forzar el modo de lectura frecuente de canvas no evitó duplicados y se descartó.
+
+### Papel de la vista general
+
+El patrón de 32 × 32 de los cantos es independiente del libro. La primera propuesta compartía el dibujo también en modelos sueltos. Falló la comparación con el modelo de referencia. Se limitó la reutilización a los modelos que construye la estantería. Cada libro conserva su propia textura y material, puede cambiar su acabado y puede liberarse sin que cambie el vecino. Las cuatro suites del modelo pasaron sin cambiar la referencia.
+
+En 1.9.45, que incorpora también la corrección de importación Android de aa9799b, el mismo ensayo aislado con 1.000 libros pasó de 1.000 reservas de este dibujo a una. Se solicitaron 451.814.532 bytes de texturas en total y quedaron 442.569.564 sin liberar explícitamente. La diferencia de 5.454.540 bytes vivos coincide con 999 copias de la cadena completa de mipmaps. El lienzo conserva DPR 2,75 y la captura es idéntica a la de control (MAE 0). El primer envío ocurrió a 22.884 ms. No se compara con las pruebas que compartían CPU.
+
+En cuatro ejecuciones aisladas alternadas con 36 libros, primer envío en ms por orden de ejecución, 1.9.45 dio 7.899, 1.9.43 dio 4.955 y 7.536, y 1.9.45 dio 7.642. El candidato resultó más lento en esa muestra. La disponibilidad de shaders y las reservas de composición variaron entre ejecuciones. No se acredita una aceleración del primer dibujo. El cambio reduce tanto las reservas de papel como la regeneración de los libros tras el primer dibujo. Las diez evaluaciones globales siguen sin evidencia suficiente para aprobar los objetivos. No hay medición física de 120 Hz ni energía.
+
+### Verificación local de 1.9.45
+
+Compilación pública con Rust UI reconstruido, shell aaba59094626. Pasaron 241 pruebas en 20 archivos, incluidas las importaciones y las pruebas diferenciales del modelo. La primera ejecución en paralelo con el compilador agotó 30 segundos al abrir la ficha de fuente tardía. En la repetición aislada ese recorrido tardó 20.878 ms sin modificar plazos. Los siete casos pasaron sin reintentos en 2,9 minutos. Incluyen recuperación de importación Android, tipografía real, catálogo, regreso al PDF, cambios de tamaño con la sala oculta y desplazamiento a densidad nativa bajo dos lámparas.
