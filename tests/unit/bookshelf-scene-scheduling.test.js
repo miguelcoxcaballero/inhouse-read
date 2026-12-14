@@ -107,11 +107,77 @@ describe('shelf presentation and synchronous projection scheduling',() => {
     expect(model()).toBe(original);
   });
 
-  it('coalesces staggered inspection decodes into one sharp repaint without lowering resolution',async()=>{
+  async function setupZoomBooks() {
     const nodes=Array.from({length:3},(_,i)=>{const button=document.createElement('button');button.className='ihr-spine';button.dataset.bookId=`batch-${i}`;stage.append(button);return button;})
     const rows=[{top:20,bottom:220},{top:260,bottom:460}]
     shelf.updateLayout({stage,scroller,width:390,height:500,rows,entries:nodes.map((node,i)=>({node,book:{id:`batch-${i}`,title:'Sharp book'},style:{color:'#41694f',width:28},x:65+i*115,y:130,width:100,height:180,thickness:28}))})
     shelf.setMode('isometric',{animate:false});shelf.flush();drain();await Promise.resolve();drain()
+  }
+
+  it('lets a second gesture interrupt native zoom promotion before and between models',async()=>{
+    await setupZoomBooks()
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+    vi.stubGlobal('innerWidth',390)
+    gpu.renderer.isWebGLRenderer=true
+    try {
+      gpu.holdQuality=true
+      const pose={zoom:2.4,panX:0,panY:0}
+      const move=()=>{shelf.beginInspectionGesture();shelf.setInspectionView(pose,{moving:true,renderNow:true})}
+      const release=()=>shelf.setInspectionView(pose,{renderNow:true})
+      move();release()
+      expect(gpu.decodes).toHaveLength(0)
+      vi.advanceTimersByTime(70)
+      pose.panX=40;move()
+      vi.advanceTimersByTime(400);drain()
+      expect(gpu.decodes).toHaveLength(0)
+      expect(JSON.parse(shelf.canvas.dataset.inspectionPan)[0]).toBe(40)
+      release()
+      vi.advanceTimersByTime(160);drain()
+      vi.advanceTimersToNextTimer()
+      expect(gpu.decodes).toHaveLength(1)
+      pose.panX=0;move()
+      gpu.decodes[0].resolve(true);await Promise.resolve()
+      vi.advanceTimersByTime(400);drain()
+      expect(gpu.decodes).toHaveLength(1)
+      release()
+      vi.advanceTimersByTime(200);drain()
+      vi.advanceTimersByTime(200);drain()
+      expect(gpu.decodes).toHaveLength(3)
+      gpu.decodes.forEach(({resolve})=>resolve(true));await Promise.resolve();drain()
+      expect(shelf.canvas.dataset.highResolutionBooks).toBe('3')
+      expect(shelf.canvas.dataset.bookQualityPending).toBe('0')
+    } finally {delete gpu.renderer.isWebGLRenderer;vi.useRealTimers()}
+  })
+
+  it('keeps input live while earlier GPU draws are pending and frees the fence on a new pan',async()=>{
+    await setupZoomBooks()
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+    vi.stubGlobal('innerWidth',390)
+    const gl={SYNC_GPU_COMMANDS_COMPLETE:1,TIMEOUT_EXPIRED:2,flush:vi.fn(),
+      fenceSync:vi.fn(()=>({})),clientWaitSync:vi.fn(()=>2),deleteSync:vi.fn()}
+    gpu.renderer.isWebGLRenderer=true
+    gpu.renderer.getContext=()=>gl
+    try {
+      const pose={zoom:2.4,panX:0,panY:0}
+      shelf.setInspectionView(pose,{renderNow:true})
+      vi.advanceTimersByTime(100);await Promise.resolve();drain()
+      expect(gl.fenceSync).toHaveBeenCalledTimes(1)
+      expect(gl.clientWaitSync).toHaveBeenCalledWith(gl.fenceSync.mock.results[0].value,0,0)
+      expect(shelf.canvas.dataset.highResolutionBooks).toBe('0')
+      shelf.beginInspectionGesture()
+      shelf.setInspectionView({...pose,panX:40},{moving:true,renderNow:true})
+      expect(gl.deleteSync).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(shelf.canvas.dataset.inspectionPan)[0]).toBe(40)
+      vi.advanceTimersByTime(100);drain()
+      expect(shelf.canvas.dataset.highResolutionBooks).toBe('0')
+      shelf.setInspectionView({...pose,panX:40},{renderNow:true})
+      vi.advanceTimersByTime(200);drain()
+      expect(shelf.canvas.dataset.highResolutionBooks).toBe('3')
+    } finally {delete gpu.renderer.getContext;delete gpu.renderer.isWebGLRenderer;vi.useRealTimers()}
+  })
+
+  it('coalesces staggered inspection decodes into one sharp repaint without lowering resolution',async()=>{
+    await setupZoomBooks()
     vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
     try {
       gpu.holdQuality=true

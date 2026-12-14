@@ -814,3 +814,37 @@ Se descartaron dos prototipos. Limitar a cuatro los recorridos anticipados de lu
 1.9.45 se subió a main, pero su despliegue 49193733504 se detuvo antes de publicar al superar los 30 s de cierre tras importar en frío (cold-reader-return-readiness:327). No hay verificación pública de esa versión. La 1.9.47 incluye sus cambios y la protección de EPUB oscuro de la 1.9.46. No se tocaron los umbrales de las pruebas.
 
 Pasaron 209 pruebas unitarias en 16 archivos, con 70 escenarios diferenciales de sincronización y 120 de Drive. La compilación final (shell b8124be486af) pasó ocho recorridos de Chromium sin reintentos en 3,1 min. Cubren dos pestañas con un único original, recuperación de PDF y EPUB, respuesta de subida perdida, descarga parcial, visibilidad del lomo a los 3.901 ms, fondo oscuro al abrir EPUB y arranque con perfil previo. Pasaron también los dos recorridos de importación en frío con y sin notificaciones y el límite de cierre de 30 s. No se ha descartado la intermitencia en CI. Las dos pestañas, las cuentas simuladas y el puente Android simulado no validan por sí solos dispositivos físicos distintos ni la red de producción. Las diez categorías globales siguen sin verificación completa.
+
+## 1.9.48 · Continuar el movimiento después de ampliar la estantería
+
+### Reproducción y criterios
+
+En Chromium móvil de 390 × 844, DPR 3, CPU limitada por 4 y SwiftShader, se amplía de 1× a 2× y se inicia un desplazamiento de 40 px unos 70 ms después de enviar el final de la pinza. La escena contiene 12 libros. Se registran el reloj de la página, las respuestas del protocolo, las tareas largas y los cambios de la escena. Para repetir sobre una compilación pública local se usa el mismo árbol de pruebas con cada directorio de salida.
+
+```sh
+PERF_SPEC=release PERF_BOOKS=12 PERF_DPR=3 PERF_THROTTLE=4 PERF_DIST=dist PERF_OUT=/tmp/release.json npx playwright test -c scripts/perf/scene-frame.config.mjs
+```
+
+En 1.9.47 se crearon 12 modelos entre el final de la pinza y la respuesta de la cámara. El segundo contacto ya había llegado. El protocolo tardó 5816 ms en completar el inicio y el movimiento. La página registró 31260 ms entre ese contacto y el cambio de posición. La primera tarea larga de la suelta duró 551 ms. Estos tiempos incluyen las esperas del navegador bajo renderizado por software. Una sola muestra no determina la latencia en un teléfono.
+
+### Corrección
+
+Se conserva durante 160 ms el último fotograma nativo si la cámara ya está exactamente en el destino y no hay una transformación superpuesta pendiente. Otra entrada cancela el trabajo, incluso entre dos modelos. Cada turno de preparación toma un único candidato. Al cambiar la proyección se descarta la cola y Rust vuelve a decidir qué recursos corresponden. Los modelos anteriores se retienen hasta que sus sustitutos estén preparados. También se reparte la vuelta de las texturas de inspección al tamaño original. La geometría, las dimensiones del lienzo y la iluminación mantienen sus reglas.
+
+Las pruebas con reloj controlado interrumpen el proceso antes de la primera preparación y tras la primera de tres, resuelven una decodificación durante el gesto y comprueban el detalle final sin duplicados. Pasaron 69 pruebas en siete archivos, incluidas calidad, despacho de eventos, proyección y planificación.
+
+La batería de zoom de Chromium pasó los siete escenarios. La vuelta sobre 18 desplazamientos recuperó exactamente los píxeles y mantuvo DPR 3. La primera posición con inercia llegó a 69,4 px en 110 ms. En la primera iteración con preparación por turnos, la posición se actualizó en 39 ms, pero la prueba agotó los 60 s esperando el detalle final. Con marcas de entrada fijas para separar parada e inercia (`PERF_FLING=1`), la posición se actualizó en 79 y 54 ms. Ningún modelo se creó entre los gestos. Se observaron tareas posteriores de 39 945 y 50 491 ms respectivamente bajo SwiftShader. Se investigó una espera no bloqueante antes de enviar las texturas a WebGL.
+
+### Apertura en frío desde el selector
+
+En el trabajo 151345977167 de 1.9.47 no apareció la primera página en 8 s. La prueba de zoom del PDF y la vuelta adaptativa pasaron localmente sin cambiar ese límite. Para aislar la carrera, `cold-picker.spec.mjs` retiene la descarga WASM de la estantería hasta que el usuario haya seleccionado el PDF y cronometra desde que la libera. En la referencia se montó la escena oculta y la página tardó 7985 ms. Con prioridad del lector fueron 788 ms sin montar la escena. Se verificó la vuelta con un único lomo. La señal de la bandeja Android y los selectores pendientes se contabilizan de forma independiente hasta que termina la última apertura. Se probaron también errores y solapamientos, con 42 pruebas superadas en cuatro archivos.
+
+La verificación pública de 1.9.47 pasó en GitHub y en el entorno local con PDF claro y EPUB oscuro. En el trabajo 151357703728 el intervalo entre pulsación y fin del cierre fue de 967 y 462 ms. En la ejecución local concurrente con las pruebas de zoom fue de 2680 y 2388 ms. Los tiempos completos de automatización fueron mayores. Las capturas y el muestreo del vídeo confirmaron el regreso a la estantería. Ninguna de estas medidas certifica 120 Hz físicos.
+
+### Presentación de alta resolución y GPU
+
+Se conservó la espera no bloqueante. Con la cámara parada, WebGL coloca una marca después de las órdenes anteriores. Cada consulta usa espera cero y se cancela al mover, ocultar o destruir la escena. La prueba unitaria nueva simula una GPU ocupada y comprueba que se pueda mover la cámara y liberar la marca. En la compilación pública local 2fd4e6cc494e con parada, se midieron 36 ms en el protocolo y 57 ms desde la entrada hasta publicar la posición. Hubo cero altas de modelos entre gestos y 12 libros en alta resolución al terminar, con el lienzo de 1170 × 2349 durante todas las muestras. La captura de 1170 × 2532 difirió en un píxel de la referencia y coincidió byte a byte con la de la prueba sin marca.
+
+La tarea más larga pasó de 39 945 a 752 ms frente a la iteración sin marca. Persisten tareas largas y el detalle final tardó unos 39 s bajo SwiftShader. La marca deja el hilo disponible entre consultas, sin garantizar la velocidad de presentación del dispositivo. Las marcas de la cámara miden la actualización del estado, no la llegada física de los píxeles. Falta medir el percentil 99 en hardware.
+
+En la compilación final pasaron cinco recorridos de Chromium sin reintentos. Se cubrieron dos importaciones Android, el selector en frío (844 ms), el zoom y desplazamiento de PDF y la vuelta desde PDF adaptativo.

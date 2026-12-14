@@ -12,6 +12,17 @@ export function createNativeImportShelfGate({isReaderVisible,refresh}){
   try{next=new Native(...legacy.transferState(),isReaderVisible,refresh)}catch{next?.free();return owner}
   legacy.releaseOwnedState();owner=next;return owner
  }
- return{setActive:value=>current().setActive(value),deferRefresh:()=>current().deferRefresh(),
+ // Android reports a level. Picker opens can overlap each other and the
+ // inbox, so releasing one source must leave the other source in control.
+ let inbox=false,pickers=0
+ function sync(){if(!disposed)current().setActive(inbox||pickers>0)}
+ return{
+  setActive(value){inbox=Boolean(value);sync()},
+  async duringPicker(open){
+   pickers++
+   try{sync();return await open()}
+   finally{pickers--;sync()}
+  },
+  deferRefresh:()=>current().deferRefresh(),
   destroy(){if(disposed)return;disposed=true;if(owner!==legacy)owner.free();legacy.releaseOwnedState();owner=legacy}}
 }

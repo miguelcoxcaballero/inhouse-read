@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.48 — Gestos encadenados en la estantería 3D
+
+Al soltar el zoom puedes seguir moviendo la estantería mientras se preparan los detalles de los libros. Al abrir un archivo durante el arranque, el lector tiene prioridad.
+
 ## 1.9.47 — Cambios de cuenta durante el arranque
 
 Si sales de Drive mientras se carga la sincronización, se cancelan las transferencias y los cambios de sala que esperaban a la cuenta anterior. Un cierre de sesión pendiente ya no borra una conexión posterior.

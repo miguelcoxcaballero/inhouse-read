@@ -378,8 +378,15 @@ function warmSelectedPdf(file) {
   }
 }
 els.filePicker.addEventListener('change', () => {
-  warmSelectedPdf(els.filePicker.files?.[0])
-  return withShell(shell => shell.app_file_picked(shellHost))
+  const file = els.filePicker.files?.[0]
+  if (!file) return
+  const open = () => withShell(shell => shell.app_file_picked(shellHost))
+  warmSelectedPdf(file)
+  if (app.shelf) return open()
+  // A file can arrive before the shelf WASM. Start controls alongside it
+  // and let the first page take precedence over building an unseen room.
+  readingExperience.prefetch()
+  return nativeImportShelfGate.duringPicker(open)
 })
 
 // ---- Apertura y lectura ----

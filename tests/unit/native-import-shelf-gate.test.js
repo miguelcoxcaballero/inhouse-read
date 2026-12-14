@@ -15,6 +15,31 @@ describe('native import shelf work',()=>{
     expect(gate.deferRefresh()).toBe(false);setReader(true);
     expect(gate.deferRefresh()).toBe(false);
   });
+  it('holds overlapping picker and inbox imports until the last source finishes',async()=>{
+    const {gate,refresh}=setup()
+    let release
+    const pending=gate.duringPicker(()=>new Promise(resolve=>{release=resolve}))
+    await expect(gate.duringPicker(()=>{throw new Error('failed')})).rejects.toThrow('failed')
+    expect(gate.deferRefresh()).toBe(true)
+    gate.setActive(true)
+    release()
+    await pending
+    expect(gate.deferRefresh()).toBe(true)
+    expect(refresh).not.toHaveBeenCalled()
+    gate.setActive(false)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+  it('keeps a picker import across inbox completion and releases on failure',async()=>{
+    const {gate,refresh}=setup()
+    gate.setActive(true)
+    await expect(gate.duringPicker(async()=>{
+      gate.setActive(false)
+      expect(gate.deferRefresh()).toBe(true)
+      throw new Error('cancelled')
+    })).rejects.toThrow('cancelled')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(gate.deferRefresh()).toBe(false)
+  })
   it('defers cold import construction and queued work until home returns',()=>{
     const {gate,setReader,refresh}=setup();gate.setActive(true);
     expect(gate.deferRefresh()).toBe(true);setReader(true);gate.setActive(false);

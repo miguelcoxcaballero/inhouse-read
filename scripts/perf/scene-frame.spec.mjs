@@ -261,7 +261,72 @@ const scenarios = {
   }
 };
 
+// PERF_SPEC=release PERF_BOOKS=12 PERF_DPR=3 PERF_THROTTLE=4 PERF_OUT=/tmp/release.json
+// panMs includes the CDP round trip. poseMs measures the page's published position.
+test('pinch release and immediate second gesture',async({page},testInfo)=>{
+  test.skip(process.env.PERF_SPEC !== 'release');
+  const events=[];
+  page.on('pageerror',error=>events.push(error.message));
+  const scene=await seed(page,'isometric');
+  const box=await scene.boundingBox(), x=box.x+box.width/2,y=box.y+100;
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate',{rate:THROTTLE});
+  const data=await scene.evaluate(canvas=>{
+    const report=window.releaseReport={trace:[],tasks:[]};
+    const log=type=>{
+      const d=canvas.dataset;
+      report.trace.push([type,Math.round(performance.now()),d.inspectionZoom,d.inspectionPan,d.inspectionMoving,d.renderCount,d.modelCreations,d.bookQualityPending,d.highResolutionBooks,d.inspectionDirtySource,canvas.width,canvas.height,d.snapshotRenderCount,d.inspectionCacheMissReason,d.inspectionCompositorFrames]);
+    };
+    for(const type of ['pointerup','pointerdown','pointermove']) addEventListener(type,()=>log(type),true);
+    new MutationObserver(()=>log('update')).observe(canvas,{attributes:true,attributeFilter:['data-inspection-pan','data-inspection-moving','data-render-count','data-book-quality-pending','data-model-creations']});
+    new PerformanceObserver(list=>list.getEntries().forEach(e=>report.tasks.push([Math.round(e.startTime),Math.round(e.duration)]))).observe({type:'longtask'});
+    log('start');
+    return [canvas.width,canvas.height];
+  });
+  const point=(id,x,y)=>({id,x,y});
+  const pair=d=>[point(0,x-d/2,y),point(1,x+d/2,y)];
+  const send=(type,touchPoints=[],timestamp)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints,timestamp});
+  await send('touchStart',pair(100));
+  for (const distance of [135,170,200]) await send('touchMove',pair(distance));
+  const start=performance.now();
+  const end=send('touchEnd').then(()=>performance.now()-start);
+  await new Promise(resolve=>setTimeout(resolve,70));
+  const second=performance.now();
+  // Use a fixed event clock so a slow renderer doesn't turn the fling into a stop.
+  const fling=process.env.PERF_FLING==='1', stamp=Date.now()/1000;
+  await send('touchStart',[point(0,x,y+135)],stamp);
+  await send('touchMove',[point(0,x+40,y+135)],stamp+.032);
+  const panMs=performance.now()-second;
+  await send('touchEnd',[],stamp+(fling ? .048 : .16));
+  const releaseMs=await end;
+  const output=process.env.PERF_OUT || testInfo.outputPath('release.json');
+  let report,release,pan;
+  try {
+    await expect(scene).toHaveAttribute('data-inspection-moving','false');
+    await expect.poll(async()=>Number(await scene.getAttribute('data-high-resolution-books'))).toBeGreaterThan(0);
+    await quiet(scene);
+  } finally {
+    report=await page.evaluate(()=>window.releaseReport);
+    release=report.trace.findIndex(row=>row[0]==='pointerup');
+    const secondDown=report.trace.slice(release).find(row=>row[0]==='pointerdown');
+    pan=report.trace.slice(release).find(row=>JSON.parse(row[3])[0]>=39);
+    const poseMs=pan && secondDown ? pan[1]-secondDown[1] : null;
+    await writeFile(output,JSON.stringify({data,events,fling,releaseMs,panMs,poseMs,...report}));
+  }
+  expect(events).toEqual([]);
+  await expect(scene).toHaveAttribute('data-inspection-zoom','2.0000');
+  await page.screenshot({path:output+'.png'});
+  expect(release).toBeGreaterThan(0);
+  expect(pan).toBeDefined();
+  expect(pan[6]).toBe(report.trace[release][6]);
+  const finalPan=JSON.parse(report.trace.at(-1)[3])[0];
+  if (fling) expect(finalPan).toBeGreaterThan(40);
+  else expect(finalPan).toBeCloseTo(40);
+  expect(report.trace.every(row=>row[10]>=data[0] && row[11]>=data[1])).toBe(true);
+});
+
 test('scene frame cost', async ({ page }) => {
+  test.skip(process.env.PERF_SPEC === 'release');
   const results = [];
   for (const name of SCENARIOS) {
     const mode = name === 'scroll' ? 'spine' : 'isometric';
