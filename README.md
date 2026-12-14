@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.55 — Evaluación reproducible de calidad
+
+El [informe de calidad](docs/quality-evidence.md) separa diez dimensiones y registra dónde faltan pruebas. Incluye comprobaciones específicas del resaltado y el audio al cambiar de página, voz o velocidad.
+
 ## 1.9.54 — Prioridad al PDF durante el arranque
 
 Si eliges un archivo cuando la estantería todavía está preparando su primera imagen, la aplicación abre el lector antes de dibujarla. Al iniciar la biblioteca, la simulación de los libros evita acumular dibujos mientras la gráfica sigue ocupada.

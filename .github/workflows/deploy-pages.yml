@@ -48,6 +48,12 @@ jobs:
           touch dist/.nojekyll
           echo "Artefacto de producción: $(find dist -type f | wc -l) archivos, $(du -sh dist | cut -f1)"
 
+      - name: Check quality evidence rules independently of product scores
+        run: |
+          node --test scripts/quality-evaluators.test.mjs
+          node scripts/quality-report.mjs --plan > "$RUNNER_TEMP/quality-plan.json"
+          node scripts/quality-report.mjs "$RUNNER_TEMP/quality-plan.json" > "$RUNNER_TEMP/quality-empty.json" && exit 1 || test "$?" = 1
+          node -e 'const r = require(process.argv[1]); if (r.approved !== false || r.mean !== "NV" || Object.keys(r.areas).length !== 10 || Object.values(r.areas).some(a => a.score !== "NV")) process.exit(1)' "$RUNNER_TEMP/quality-empty.json"
       - name: Verify Android imports and voice event ordering
         run: npx vitest run tests/unit/reading-streak-differential.test.js tests/unit/app-cover-close-cancel.test.js tests/unit/app-cover-opening.test.js tests/unit/app-local-persistence.test.js tests/unit/idle-startup.test.js tests/unit/idle-startup-rust-handoff.test.js tests/unit/cloud-native.test.js tests/unit/android-file-import.test.js tests/unit/android-file-import-differential.test.js tests/unit/neural-voice-player.test.js tests/unit/neural-voice-engine.test.js tests/unit/neural-native-player.test.js tests/unit/voice-session-wasm.test.js tests/unit/voice-advance-wasm.test.js tests/unit/reader-lazy-policy-wasm.test.js tests/unit/reader-experience.test.js tests/unit/rust-methods-dispatch.test.js
 

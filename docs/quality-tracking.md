@@ -1030,3 +1030,10 @@ Al entregar el PDF ilustrado en la primera microtarea tras montar la sala, el ti
 La compilación con la mejora de audio de 1.9.53 produjo 115 archivos de caché inicial, identificador c7aa545649f0. Pasaron 496 pruebas en 39 archivos y tres recorridos de Chromium sin reintentos. Con el módulo de estantería retenido la primera página se mostró en 1365 ms y no había salas montadas. Con la sala recién montada, el PDF adaptable mostró ambas imágenes sin enviar un dibujo de la sala. Al cerrar, la estantería volvió a dibujarse con un único lomo. El recorrido de retorno adaptable con captura nativa pasó con el límite de 8 s para la página. El trabajo 151420223015 también superó ese recorrido en 1.9.53, donde la carrera no ocurre en todas las ejecuciones.
 
 Sigue pendiente comprobar esta versión en producción. Las diez evaluaciones, la media y la presentación a 120 Hz permanecen NV. No se midió energía ni se probó en dispositivos físicos. Sin publicación de APK.
+
+
+## 1.9.55 · Evaluación reproducible de calidad
+
+El plan versionado genera 1012 filas de evidencia entre casos, perfiles y repeticiones. Sin expediente revisado las diez áreas y la media siguen NV. Las pruebas del evaluador usan exclusivamente datos de frontera inventados para comprobar el código. Incluyen evidencia ausente o repetida, datos de otro commit, umbral físico del 99 %, fallos individuales y vetos críticos. No puntúan la aplicación. El despliegue verifica el comportamiento con el plan vacío. Véase [protocolo](quality-evidence.md).
+
+La 1.9.53 pasó 9688 pruebas unitarias con 6 omitidas y las 21 del reproductor web. En la web publicada se observaron 379 ms para abrir PDF y 415 ms para EPUB, con cierres de 3682 y 2649 ms en una ejecución. No se encontraron destellos en 260 muestras del vídeo EPUB oscuro. Permanecen pendientes la memoria del proceso y las mediciones físicas de energía y fluidez.
