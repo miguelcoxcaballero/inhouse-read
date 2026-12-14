@@ -712,6 +712,9 @@ function configureFrame(v, frame) {
   frame.presentationHeight = paddedFrame.height;
   frame.paddingTop = paddedFrame.height - frame.height;
 }
+// The live canvas moves between owners. Skip a repeated style only when
+// both the requested geometry and the actual inline style are unchanged.
+const presentationStyle = new WeakMap();
 function positionPresentation(v, frame) {
   const { canvas } = v, parent=canvas.parentElement?.parentElement;
   if (!parent) return;
@@ -719,10 +722,19 @@ function positionPresentation(v, frame) {
   const parentRect=parent.getBoundingClientRect(), rect=canvas.getBoundingClientRect();
   const scaleX=rect.width/v.viewportWidth, scaleY=rect.height/v.viewportHeight;
   const node=v.gpu.domElement;
-  node.className='ihr-book-live-canvas'; node.setAttribute('aria-hidden','true');
-  node.style.cssText=`position:absolute;pointer-events:none;left:${rect.left-parentRect.left+frame.x*scaleX}px;top:${rect.top-parentRect.top+(frame.y-(frame.paddingTop || 0))*scaleY}px;width:${(frame.presentationWidth ?? frame.width)*scaleX}px;height:${(frame.presentationHeight ?? frame.height)*scaleY}px`;
+  if (node.className !== 'ihr-book-live-canvas') node.className='ihr-book-live-canvas';
+  if (node.getAttribute('aria-hidden') !== 'true') node.setAttribute('aria-hidden','true');
+  const css=`position:absolute;pointer-events:none;left:${rect.left-parentRect.left+frame.x*scaleX}px;top:${rect.top-parentRect.top+(frame.y-(frame.paddingTop || 0))*scaleY}px;width:${(frame.presentationWidth ?? frame.width)*scaleX}px;height:${(frame.presentationHeight ?? frame.height)*scaleY}px`;
+  let cached = presentationStyle.get(node);
+  if (!cached || cached.request !== css || cached.applied !== node.getAttribute('style')) {
+    node.style.cssText = css;
+    if (!cached) { cached = {}; presentationStyle.set(node, cached); }
+    cached.request = css;
+    cached.applied = node.getAttribute('style');
+  }
   if (node.parentNode !== parent) parent.append(node);
-  canvas.style.opacity='0'; v.live=true;
+  if (canvas.style.opacity !== '0') canvas.style.opacity='0';
+  v.live=true;
 }
 function suspendPresentation(v) { captureSnapshot(v); v.canvas.style.opacity=''; v.live=false; }
 function repaintPresentation(v) {
@@ -785,6 +797,9 @@ function returnFrame(v, pose, measureOnly = false) {
   return { ...placement, camera:v.compactCamera };
 }
 const measureModel = (v, pose) => { positionModel(v, pose); return returnFrame(v, pose, true); };
+function publishFrameValue(data, key, value) {
+  if (data[key] !== value) data[key] = value;
+}
 function draw(v, pose, { redraw = true } = {}) {
   if (v.disposed) return;
   v.visualRevision++;
@@ -816,11 +831,13 @@ function draw(v, pose, { redraw = true } = {}) {
     else { copyFrame(v, frame); canvas.style.opacity=''; v.live=false; }
   });
   if (!present && previousOwner && previousOwner !== owner) previousOwner.repaint();
-  canvas.dataset.angle = String(pose.angle); canvas.dataset.renderer = 'three-mesh';
-  canvas.dataset.coverOpen = String(v.current.coverOpen);
-  canvas.dataset.pageTheme = String(v.pageTheme);
-  canvas.dataset.bookmarkWithdraw = String(v.current.bookmarkWithdraw);
-  canvas.dataset.boardBounds = JSON.stringify(projectBookBoardBounds(v.model,v.camera,v.viewportWidth,v.viewportHeight));
+  const data = canvas.dataset;
+  publishFrameValue(data, 'angle', String(pose.angle));
+  publishFrameValue(data, 'renderer', 'three-mesh');
+  publishFrameValue(data, 'coverOpen', String(v.current.coverOpen));
+  publishFrameValue(data, 'pageTheme', String(v.pageTheme));
+  publishFrameValue(data, 'bookmarkWithdraw', String(v.current.bookmarkWithdraw));
+  publishFrameValue(data, 'boardBounds', JSON.stringify(projectBookBoardBounds(v.model,v.camera,v.viewportWidth,v.viewportHeight)));
 }
 // Every frame re-applies the renderer's sampling quality to whatever maps the materials hold now,
 // without allocating a list per object (the limit is read once, when a first map needs it).

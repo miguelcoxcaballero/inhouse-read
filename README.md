@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.58 — Menos escrituras durante el movimiento del libro
+
+El lienzo 3D conserva su posición, sus atributos de accesibilidad y los datos de la cubierta mientras no cambien. Al mover el libro o recuperar un lienzo compartido se vuelven a comprobar sus dimensiones y estilos.
+
 ## 1.9.57 — Zoom al soltar los dedos
 
 Si terminas de ampliar la estantería antes de que llegue el siguiente fotograma, se aplica la escala final al levantar los dedos. Al cancelar el gesto o usar movimiento reducido se evita volver a dibujar la misma posición.

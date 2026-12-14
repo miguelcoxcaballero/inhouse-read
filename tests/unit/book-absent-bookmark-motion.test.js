@@ -580,3 +580,29 @@ describe('idle lifted-model preparation releases its temporary detail resources'
     expect(await s.model.userData.prepareDetailPresentation(async()=>{})).toBe(true);
   });
 });
+
+it('keeps stationary book frames free of redundant DOM mutations and repairs a changed live canvas', () => {
+  const {view, initial} = start();
+  const node = presentation().domElement;
+  const observer = new MutationObserver(() => {});
+  const original = node.style.cssText;
+  expect(original).toContain('position: absolute');
+  observer.observe(node, {attributes:true, attributeFilter:['class','aria-hidden','style']});
+  observer.observe(view.canvas, {attributes:true, attributeFilter:[
+    'data-angle','data-renderer','data-cover-open','data-page-theme','data-bookmark-withdraw','data-board-bounds'
+  ]});
+  try {
+    for (let i=0; i<12; i++) view.draw(initial);
+    expect(gpu.renders).toHaveLength(12);
+    expect(observer.takeRecords().map(r => r.attributeName)).toEqual([]);
+    node.style.left = '-9999px';
+    node.className = 'other-owner';
+    node.removeAttribute('aria-hidden');
+    view.draw(initial);
+    expect(node.style.cssText).toBe(original);
+    expect(node.className).toBe('ihr-book-live-canvas');
+    expect(node.getAttribute('aria-hidden')).toBe('true');
+    view.draw({...initial,angle:12});
+    expect(view.canvas.dataset.angle).toBe('12');
+  } finally { observer.disconnect(); }
+});
