@@ -647,3 +647,18 @@ En el contrato de Chromium, una actualización de minutos con `keepCover` podía
 El modelo de recepción síncrona con el mismo identificador reproducía tres envíos (inicio antiguo, reemplazo y resto antiguo). Con la comparación de identidad conserva solo los dos primeros. En `neural-native-player.test.js` se exigen dos casos sobre WASM, parada y sustitución, con comprobación del audio en cola, las marcas, el reloj y el descarte de recibos tardíos. No mide la calidad acústica ni AudioTrack físico.
 
 La prueba de fugas de la 1.9.38 registró cero importaciones porque su host de prueba no implementaba `decodeChunk` (trabajo 151300034070). Se añade la operación al doble y se exigen 400 archivos con nombre y tamaño correctos, 400 confirmaciones y cero errores, sin cambiar las comprobaciones de memoria y referencias. Se incluye en el despliegue. La 1.9.37 superó la verificación pública de Chromium con apertura PDF de 839 ms y EPUB de 388 ms en una ejecución. Son tiempos de escenario, no percentiles ni mediciones de 120 Hz.
+
+### Cálculo reproducible de las diez filas
+
+Ejecutar `node scripts/perf/quality-summary.mjs plan.json report.json`. El evaluador consolida recuentos revisados de forma independiente. La persona responsable de cada prueba debe contrastar los criterios de la tabla con las trazas originales. La herramienta verifica la integridad de los archivos y los mínimos de muestra, pero no interpreta un vídeo ni certifica que un dispositivo sea físico.
+
+Congelar antes de medir un plan JSON con el SHA completo en `commit` y una lista `cases`. Incluir una fila por combinación de `area`, `check` y `profile`, con su denominador `planned`. Los identificadores están en `areas` en el script. Se exige cada prueba de cada fila. Desglosar los perfiles y el corpus conforme al protocolo anterior. Los diagnósticos de Chromium con reloj simulado se archivan aparte.
+
+El informe usa el mismo `commit`, una lista `critical` de incidentes graves (vacía solo si se han descartado) y una lista `cases` con las mismas claves. Cada caso incluye `executed`, `conforming`, `reviewer` y `trace` con `file` relativo al informe y `sha256` en hexadecimal. Contar también los fallos y los cuadros perdidos. Para varias trazas usar un archivo que contenga todas las muestras de la fila.
+
+- En fluidez, latencia, Android, energía, memoria y sincronización aportar `physical` verdadero y `pairs` con al menos cinco pares por perfil.
+- Para fluidez declarar `hz` de 120, `seconds` por recorrido (al menos 60) y `longTasks` total. El denominador debe cubrir todas las oportunidades de presentación. Latencia exige al menos 100 acciones por pareja.
+- En energía indicar al menos 1200 `seconds` por recorrido. Memoria exige 30 reaperturas por pareja y sincronización al menos dos `devices`.
+- En fiabilidad declarar `retries`. Cualquier fallo o reintento impide aprobar.
+
+La salida JSON identifica las ausencias en `missing`, los vetos en `vetoes` y las puntuaciones NV con `null`. Solo se devuelve código de salida cero al superar todas las condiciones. Los casos sintéticos de `tests/unit/quality-summary.test.js` comprueban la aritmética y los rechazos. No se asignan puntos al producto a partir de esas pruebas.
