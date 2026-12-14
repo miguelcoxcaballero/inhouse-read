@@ -8,8 +8,8 @@ const pdf = [...readFileSync('tests/e2e/fixtures/tiny.pdf')]
 // needs a separate observation budget; ordinary runs retain 30 seconds.
 const returnTimeout = Number(process.env.ANDROID_IMPORT_RETURN_TIMEOUT_MS || 30_000)
 
-async function installInbox(page, cold, notified = false) {
-  await page.addInitScript(({ bytes, cold, notified }) => {
+async function installInbox(page, cold, notified = false, interrupt = false) {
+  await page.addInitScript(({ bytes, cold, notified, interrupt }) => {
     const entries = []
     const entry = { id:'11111111-1111-1111-1111-111111111111', name:'Android_Open_With.pdf', mimeType:'application/pdf', size:bytes.length }
     window.testImportAcks = []
@@ -21,12 +21,44 @@ async function installInbox(page, cold, notified = false) {
     window.InhouseBookImports = {
       ...(notified ? {hasInboxNotifications:() => true} : {}),
       pending:() => { window.testImportPendingCalls++; return JSON.stringify(entries) },
-      readChunk:(id, offset) => btoa(String.fromCharCode(...bytes.slice(offset, offset + 64))),
+      readChunk:(id, offset) => {
+        if (interrupt && offset > 0) { interrupt = false; return '' }
+        return btoa(String.fromCharCode(...bytes.slice(offset, offset + 64)))
+      },
       acknowledge:id => { window.testImportAcks.push(id); entries.splice(0,1) }
     }
     if (cold) window.testDeliverBook()
-  }, { bytes:pdf, cold, notified })
+  }, { bytes:pdf, cold, notified, interrupt })
 }
+
+async function expectSavedPdf(page) {
+  const saved = await page.evaluate(async () => {
+    const db = await new Promise(resolve => { const request = indexedDB.open('inhouse-read'); request.onsuccess = () => resolve(request.result) })
+    const books = await new Promise(resolve => { const request = db.transaction('books').objectStore('books').getAll(); request.onsuccess = () => resolve(request.result) })
+    const book = books.find(book => book.name === 'Android_Open_With.pdf')
+    db.close()
+    return book ? { name:book.name, bytes:[...new Uint8Array(await book.content.arrayBuffer())] } : null
+  })
+  expect(saved?.bytes).toEqual(pdf)
+}
+
+test('Android conserva la copia y reintenta tras una lectura interrumpida', async ({page}) => {
+  test.setTimeout(90_000)
+  await installInbox(page, true, true, true)
+  const messages = []
+  page.on('dialog', async dialog => {
+    messages.push(dialog.message())
+    await dialog.accept()
+  })
+  await page.goto(process.env.IHR_TEST_URL || '/')
+  await expect.poll(() => messages, {timeout:30_000}).toEqual([expect.stringContaining('Se interrumpió la lectura')])
+  expect(await page.evaluate(() => window.testImportAcks)).toEqual([])
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.locator('#reader-format-badge')).toHaveText('PDF',{timeout:45_000})
+  await page.waitForFunction(() => window.testImportAcks.length === 1)
+  await expectSavedPdf(page)
+  expect(messages).toHaveLength(1)
+})
 
 for (const {cold,notified} of [{cold:true},{cold:false},{cold:true,notified:true},{cold:false,notified:true}]) test(
   `Android Abrir con: importa los bytes exactos con la app ${cold ? 'cerrada' : 'abierta'}${notified ? ' y aviso nativo' : ''}`, async ({ page }) => {
@@ -48,13 +80,7 @@ for (const {cold,notified} of [{cold:true},{cold:false},{cold:true,notified:true
   await expect(page.locator('#reader-screen')).toBeVisible()
   await expect(page.locator('#reader-format-badge')).toHaveText('PDF')
   await page.waitForFunction(() => window.testImportAcks.length === 1)
-  const saved = await page.evaluate(async () => {
-    const db = await new Promise(resolve => { const request = indexedDB.open('inhouse-read'); request.onsuccess = () => resolve(request.result) })
-    const books = await new Promise(resolve => { const request = db.transaction('books').objectStore('books').getAll(); request.onsuccess = () => resolve(request.result) })
-    const book = books.find(book => book.name === 'Android_Open_With.pdf')
-    return book ? { name:book.name, bytes:[...new Uint8Array(await book.content.arrayBuffer())] } : null
-  })
-  expect(saved?.bytes).toEqual(pdf)
+  await expectSavedPdf(page)
   await page.getByRole('button', { name:'Volver a la estantería' }).click()
   await expect(page.locator('body')).toHaveClass(/is-closing-reader/)
   await expect(page.locator('body')).not.toHaveClass(/is-closing-reader/, {timeout:returnTimeout})
