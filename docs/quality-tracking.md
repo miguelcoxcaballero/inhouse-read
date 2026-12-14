@@ -709,3 +709,30 @@ La primera prueba del reintento llegó a convertir el Blob de Node en el texto d
 Se conservó la textura inicial de la sala ampliada mientras se trasladaban las luces con la estantería a zoom fijo. El retorno al origen recuperaba esa textura mientras siguieran válidos la escena, la densidad, el tamaño y el contexto WebGL. Se invalidaba ante cambios de contenido. En Chromium, con dos lámparas encendidas, un recorrido de 18 posiciones a DPR 3 necesitó tres redibujos y cero copias de textura durante el movimiento. El SHA-256 de todos los píxeles RGBA del lienzo coincidió al volver a la posición inicial. Pasaron 11 pruebas de sala, incluidas las inversiones de sentido a DPR 2,75 y 3.
 
 Se usó el recorrido de 1.9.36 en dos compilaciones diagnósticas con los mismos módulos WASM de estantería de 1.9.38. Ambas emplearon el mismo controlador y cronómetro de entrada. En orden referencia, ensayo, ensayo, referencia, los redibujos en las 120 entradas fueron 9 / 5 / 5 / 9 y el P95 de CPU de callbacks fue de 87,7 / 30,4 / 31,3 / 68,1 ms. El P99 de entrada hasta cambio del DOM pasó de 233,3 a 396,5 ms y de 326,3 a 339,9 ms. La peor latencia en ambas parejas impide integrar el cambio, pese al menor número de redibujos. La traza de Chromium no mide presentación física.
+
+### Desplazamiento de la cámara ortográfica
+
+Durante un paneo de la sala ampliada se puede trasladar la imagen con el compositor mientras el mosaico cubra la pantalla. Antes, al alcanzar el borde se volvía a calcular la disposición de objetos, luces, proyecciones y zonas táctiles. El prototipo conserva la escena ya colocada e iluminada y traslada la cámara para dibujar un nuevo mosaico en el mismo framebuffer. Al soltar se vuelve a proyectar el contenido interactivo. Se exige escena estable, mismo zoom, mismo tamaño, mismo DPR, misma superficie y propiedad del lienzo. Si falla alguna de esas comprobaciones se usa el recorrido completo.
+
+Se compararon compilaciones locales sobre `326a1c7` con y sin el cambio. El ensayo de dos lámparas de `shelf-zoom.spec.mjs` recorre 18 posiciones en una pantalla táctil emulada de 390 × 844 a DPR 3. La densidad mínima fue 3. Se comprobaron los píxeles de todo el framebuffer con SHA-256 antes de mover y al volver al origen. En el candidato coincidían. Con la ruta anterior se observaban variaciones muy pequeñas al volver.
+
+Para la comparación visual adicional guardar el PNG del lienzo nativo y la captura de página al inicio y tras las muestras 4, 8, 14 y 18, con desplazamientos horizontales de 0, 72, 144, 72 y 0 px CSS. Medir con `compare -metric MAE` de ImageMagick. El error medio absoluto normalizado en pantalla entre la referencia y el candidato fue 0 / 0,000183 / 0,000163 / 0,000183 / 0,000149. En el lienzo fue 0 / 0,000136 / 0,000130 / 0,000136 / 0,000266. La comparación de la captura inicial entre compilaciones dio cero píxeles distintos.
+
+Medición en Chromium con WebGL por software, 390 × 844, DPR 3, 12 libros, dos lámparas y CPU limitada 4×. Ejecutar el comando de 1.9.36 con `PERF_TRACE_PAN=1`. Cada fila contiene 120 movimientos táctiles y nueve redibujos dentro del gesto. Cada movimiento produjo un cambio separado del DOM. El coste de CPU agrupa los callbacks de animación por cuadro observado.
+
+|Orden|CPU P50 / P95 / P99 ms|Callbacks ≤8,33 ms|Entrada a cambio DOM P50 / P95 / P99 ms|Intervalo rAF P99 ms|Tareas largas|
+|---|---|---|---|---:|---:|
+|Cámara 1|1,3 / 73,2 / 184,7|133/152|44,7 / 171,2 / 232,7|216,7|11|
+|Referencia 1|1,2 / 73,6 / 240,5|132/151|35,1 / 244 / 282,7|283,3|12|
+|Referencia 2|1,2 / 54,6 / 300,1|137/153|34,7 / 176,5 / 357,5|333,4|10|
+|Cámara 2|1,1 / 30,9 / 127,7|138/154|34,9 / 146,1 / 224,1|166,6|8|
+|Referencia 3|0,9 / 71,8 / 281,3|134/151|36,7 / 209,8 / 352,5|300,1|10|
+|Cámara 3|0,9 / 37,1 / 90|134/149|36,3 / 90,6 / 120,8|116,7|7|
+
+La cámara 2 coincidió con la verificación pública de 1.9.39, por lo que se repitió la pareja completa (3). La mediana de entrada empeoró 9,6 ms en la primera pareja y mejoró 0,4 ms en la repetición. En las dos parejas sin solapamiento bajaron los P95 y P99 de entrada, el P99 de CPU y las tareas largas. El mejor resultado de la cámara fue 134/149 dentro de 8,33 ms. Faltan 120 Hz físicos y pruebas prolongadas. Fluidez y latencia siguen NV.
+
+### Verificación de la compilación conjunta
+
+Sobre `43eb3d3` pasaron 632 pruebas locales de 17 archivos. Se construyó la web 1.9.43 con los dos módulos Rust modificados recompilados. Seis casos de Chromium sin reintentos pasaron en 3,5 minutos. Cubren la importación Android interrumpida, el PDF parcial de Drive, la selección tras el zoom, el frenado de inercia, la densidad al ampliar y el paneo con lámparas. En este último se observaron cuatro redibujos para 18 posiciones, cero copias de textura durante el movimiento, densidad mínima 3 a DPR 3 y el mismo SHA-256 del framebuffer al volver al origen. Queda pendiente la comprobación pública de esta versión.
+
+La tarea de verificación de la web 1.9.39 agotó sus 20 minutos mientras GitHub Pages esperaba un ejecutor. Al propagarse se comprobaron PDF claro en móvil y EPUB oscuro en tableta, sin errores de página. Se inspeccionaron las capturas y las grabaciones. El esqueleto de carga fue visible varios segundos en el equipo compartido con WebGL por software. El arranque en frío continúa abierto.

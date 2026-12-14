@@ -1,5 +1,11 @@
 # inhouse read
 
+## 1.9.43 — Cámara 3D y descargas de Drive
+
+Al desplazar la estantería ampliada, el lector mueve la cámara sin recalcular la posición de cada objeto cuando la escena está quieta. Conserva la resolución de pantalla y el suavizado.
+
+Si Drive devuelve una respuesta parcial o vacía, el lector avisa de que la sincronización está incompleta. La siguiente sincronización puede volver a descargar el libro.
+
 ## 1.9.42 — Reanudar la voz tras una interrupción
 
 El lector conserva el resaltado y el avance de página cuando el navegador alterna entre una pausa y una interrupción de audio. Los avisos esperan a que el reloj de audio vuelva a funcionar.
