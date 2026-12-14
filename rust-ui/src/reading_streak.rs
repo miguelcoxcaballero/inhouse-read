@@ -945,9 +945,17 @@ fn sync_widget(me:&Me){
 }
 
 /// The last book on the widget (setting «Libro en el widget»).
+fn clear_widget_book(me:&Me,bridge:&JsValue){
+ if me.book_sent.borrow().as_string().as_deref()==Some("none"){return;}
+ if method(bridge,"updateBook",&[&s("")]).is_ok(){
+  *me.book_sent.borrow_mut()=s("none");*me.cover_sent.borrow_mut()=s("");
+ }
+}
 fn sync_widget_book(me:&Me)->R{
  let bridge=me.bridge();
  if !get(&bridge,"updateBook").is_function(){return Ok(());}
+ // Revocation must not wait behind a stalled IndexedDB read or image decode.
+ if !me.book_enabled(){clear_widget_book(me,&bridge);return Ok(());}
  let task=me.book_task.borrow().clone();
  let owner=me.clone();
  let job=Closure::once_into_js(move|_:JsValue|->JsValue{run(widget_book_job(owner,bridge))});
@@ -957,16 +965,12 @@ fn sync_widget_book(me:&Me)->R{
  Ok(())
 }
 async fn widget_book_job(me:Me,bridge:JsValue)->R<JsValue>{
- let record=if me.book_enabled(){
-  let pending=call(&me.latest_book,"latestBook",&[])?;
-  let recovered=method(&pending,"catch",&[&js_sys::Function::new_no_args("return null")])?;
-  settle(recovered).await?
- }else{JsValue::NULL};
+ if me.destroyed.get()||!me.book_enabled(){return Ok(undef());}
+ // A failed read is not an empty library. The queue catches errors and stays usable.
+ let record=settle(call(&me.latest_book,"latestBook",&[])?).await?;
+ if me.destroyed.get()||!me.book_enabled(){return Ok(undef());}
  if !truthy(&record){
-  if me.book_sent.borrow().as_string().as_deref()!=Some("none"){
-   *me.book_sent.borrow_mut()=s("none");*me.cover_sent.borrow_mut()=s("");
-   let _=method(&bridge,"updateBook",&[&s("")]);
-  }
+  clear_widget_book(&me,&bridge);
   return Ok(undef());
  }
  let named=call(&me.book_title,"bookTitle",&[&record])?;
@@ -984,9 +988,10 @@ async fn widget_book_job(me:Me,bridge:JsValue)->R<JsValue>{
   let png=settle(streak_cover_png(record.clone(),title.clone()).into()).await?;
   put(&payload,"cover",&png);
  }else{put(&payload,"keepCover",&JsValue::TRUE);}
- *me.book_sent.borrow_mut()=key;*me.cover_sent.borrow_mut()=cover;
+ if me.destroyed.get()||!me.book_enabled(){return Ok(undef());}
  let text=method(&get(&global(),"JSON"),"stringify",&[&payload])?;
- let _=method(&bridge,"updateBook",&[&text]);
+ method(&bridge,"updateBook",&[&text])?;
+ *me.book_sent.borrow_mut()=key;*me.cover_sent.borrow_mut()=cover;
  Ok(undef())
 }
 

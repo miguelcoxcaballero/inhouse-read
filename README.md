@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.39 — Portada y privacidad del widget
+
+Al ocultar el libro, el lector pide retirarlo sin esperar a la carga de la portada. Si falla la comunicación con Android, vuelve a intentarlo en la siguiente actualización.
+
 ## 1.9.38 — Importación de archivos en Android
 
 Con un puente Android compatible con avisos, la cola de libros de Archivos continúa cuando termina la transición del lector. Si el puente devuelve un bloque ausente, el lector conserva el original para reintentar la importación. Los cambios nativos que permiten recibir avisos en lugar de consultar la cola cada segundo requieren una futura actualización de la aplicación Android.

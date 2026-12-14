@@ -242,3 +242,69 @@ describe('reading streak controller', () => {
     for (const [name, count] of Object.entries(seen)) expect(count, name).toBeGreaterThan(0)
   })
 })
+
+describe('widget delivery after a failed bridge call', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+  async function exercise(latestBook, run) {
+    // This test checks transport. Chromium independently checks the actual PNG.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      beginPath() {}, moveTo() {}, arcTo() {}, closePath() {}, clip() {}, stroke() {},
+      createLinearGradient: () => ({ addColorStop() {} }), fillRect() {}, fillText() {},
+      measureText: () => ({ width: 40 })
+    })
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,dGVzdA==')
+    document.body.innerHTML = SHELL
+    const updateBook = vi.fn()
+    vi.stubGlobal('InhouseStreak', { update() {}, updateBook, canPin: () => false, isPlaced: () => false })
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const streak = createReadingStreak({ document, storage: memoryStorage(), latestBook, bookTitle: record => record.title })
+    const toggle = document.getElementById('widget-book-toggle')
+    const send = enabled => {
+      toggle.checked = enabled
+      toggle.dispatchEvent(new Event('change'))
+    }
+    const drain = async () => { for (let i = 0; i < 40; i++) await Promise.resolve() }
+    try { await run({ updateBook, send, drain }) }
+    finally { streak.destroy(); vi.unstubAllGlobals() }
+  }
+
+  it('retries a rejected removal and never waits for a pending read to hide the book', async () => {
+    let finish
+    const latest = vi.fn(() => new Promise(resolve => { finish = resolve }))
+    await exercise(latest, async ({ updateBook, send, drain }) => {
+      send(true)
+      await drain()
+      expect(latest).toHaveBeenCalledOnce()
+      updateBook.mockImplementationOnce(() => { throw new Error('bridge unavailable') })
+      send(false)
+      send(false)
+      expect(updateBook.mock.calls).toEqual([[''], ['']])
+      finish({ id: 'secret', title: 'Private' })
+      await drain()
+      expect(updateBook).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('distinguishes a failed lookup from an empty library and retries a full cover', async () => {
+    const latest = vi.fn().mockRejectedValueOnce(new Error('read interrupted'))
+      .mockResolvedValue({ id: 'b', title: 'Book' })
+    await exercise(latest, async ({ updateBook, send, drain }) => {
+      send(true)
+      await drain()
+      expect(updateBook).not.toHaveBeenCalled()
+      updateBook.mockImplementationOnce(() => { throw new Error('bridge unavailable') })
+      send(true)
+      await drain()
+      send(true)
+      await drain()
+      expect(updateBook).toHaveBeenCalledTimes(2)
+      const [first, retry] = updateBook.mock.calls.map(([json]) => JSON.parse(json))
+      expect(first.cover).toBe('dGVzdA==')
+      expect(retry).toEqual(first)
+      latest.mockResolvedValueOnce(null)
+      send(true)
+      await drain()
+      expect(updateBook).toHaveBeenLastCalledWith('')
+    })
+  })
+})

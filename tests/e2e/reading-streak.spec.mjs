@@ -89,7 +89,15 @@ test('el widget recibe el último libro y el ajuste lo quita', async ({ page }) 
   // Sin racha a punto de cumplirse: la celebración no debe tapar el lector.
   await page.addInitScript(() => {
     window.__books = []
-    window.InhouseStreak = { update() {}, updateBook: json => window.__books.push(json ? JSON.parse(json) : null), canPin: () => false, isPlaced: () => false }
+    // StreakWidgetBridge retains the last PNG only on an explicit keepCover.
+    window.InhouseStreak = {
+      update() {}, canPin: () => false, isPlaced: () => false,
+      updateBook(json) {
+        const book = json ? JSON.parse(json) : null
+        if (book?.keepCover === true) book.cover = window.__books.at(-1)?.cover
+        window.__books.push(book)
+      }
+    }
   })
   await page.goto('./')
   await page.locator('#file-picker').setInputFiles('tests/e2e/fixtures/lectura-es.epub')
@@ -104,7 +112,9 @@ test('el widget recibe el último libro y el ajuste lo quita', async ({ page }) 
     await expect(page.locator('#reader-screen')).toBeHidden({ timeout: 2_000 })
   }).toPass({ timeout: 20_000 })
   await expect.poll(() => page.evaluate(() => window.__books.filter(Boolean).length), { timeout: 15_000 }).toBeGreaterThan(0)
-  const book = await page.evaluate(() => window.__books.filter(Boolean).at(-1))
+  const books = await page.evaluate(() => window.__books)
+  const book = books.at(-1)
+  for (const entry of books.filter(Boolean)) expect(entry.cover).toMatch(/^iVBORw0KGgo/)
   expect(book.title).toBe('La Sala de Lectura')
   expect(book.cover).toMatch(/^iVBORw0KGgo/)
   expect(Number.isInteger(book.minutes)).toBe(true)
