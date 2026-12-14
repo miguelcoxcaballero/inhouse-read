@@ -640,3 +640,10 @@ Queda abierto el [fallo del primer lomo en 1.9.34](https://github.com/miguelcoxc
 ## 1.9.39 · Portada y privacidad del widget
 
 En el contrato de Chromium, una actualización de minutos con `keepCover` podía confundirse con una portada perdida. El doble conserva únicamente la imagen anterior y exige la firma PNG desde el primer libro. En Rust se distingue una lectura rechazada de una biblioteca vacía y se aplaza la deduplicación hasta que la llamada vuelve sin excepción. El puente Java devuelve void y no permite confirmar la escritura en disco. Pruebas de rechazo, borrado durante una lectura pendiente y reenvío en `reading-streak-differential.test.js`, junto con la prueba de Chromium como requisitos del despliegue. Sin APK ni validación física. La 1.9.37 pasó 9605 pruebas unitarias, con 6 omitidas. Las consultas de geometría del modelo de 10 000 libros bajaron de 22 500 a 10 000, sin extrapolar a FPS.
+
+
+## 1.9.40 · Reinicio de la lectura en voz alta
+
+El modelo de recepción síncrona con el mismo identificador reproducía tres envíos (inicio antiguo, reemplazo y resto antiguo). Con la comparación de identidad conserva solo los dos primeros. En `neural-native-player.test.js` se exigen dos casos sobre WASM, parada y sustitución, con comprobación del audio en cola, las marcas, el reloj y el descarte de recibos tardíos. No mide la calidad acústica ni AudioTrack físico.
+
+La prueba de fugas de la 1.9.38 registró cero importaciones porque su host de prueba no implementaba `decodeChunk` (trabajo 151300034070). Se añade la operación al doble y se exigen 400 archivos con nombre y tamaño correctos, 400 confirmaciones y cero errores, sin cambiar las comprobaciones de memoria y referencias. Se incluye en el despliegue. La 1.9.37 superó la verificación pública de Chromium con apertura PDF de 839 ms y EPUB de 388 ms en una ejecución. Son tiempos de escenario, no percentiles ni mediciones de 120 Hz.

@@ -115,6 +115,32 @@ describe('natural Android Float32 PCM sink', () => {
     t.player.schedule(7,pcm,22050,{last:true})
     expect(t.start).toHaveBeenCalledExactlyOnceWith(7); expect(t.player.playing()).toBe(7)
   })
+  it.each([false, true])('cancels the old page mark and remaining PCM inside onStart (replace=%s)', replace => {
+    const t = setup(), mark = vi.fn()
+    t.player.onMark = mark
+    t.bridge.enqueue.mockImplementation((_session, epoch, wire) => event('start', wire, { epoch }))
+    t.start.mockImplementationOnce(() => {
+      t.player.stopAll({ keepSession: true })
+      if (replace) t.player.schedule(7, pcm.subarray(0, 800), 8000, {
+        last: true, marks: [{ sample: 0, offset: 93 }]
+      })
+    })
+    t.player.schedule(7, pcm, 22050, {
+      last: true, marks: [{ sample: 0, offset: 12 }, { sample: 8000, offset: 28 }]
+    })
+    const packets = t.bridge.enqueue.mock.calls
+    expect(packets).toHaveLength(replace ? 2 : 1)
+    expect(mark.mock.calls).toEqual(replace ? [[7, 93]] : [])
+    expect(t.player.units.size).toBe(replace ? 1 : 0)
+    expect(t.player.wires.size).toBe(replace ? 1 : 0)
+    expect(t.player.nextTime).toBeCloseTo(replace ? 0.1 : 0)
+    event('done', packets[0][2], { epoch: packets[0][1] })
+    expect(t.end).not.toHaveBeenCalled()
+    if (replace) {
+      event('done', packets[1][2], { epoch: packets[1][1] })
+      expect(t.end).toHaveBeenCalledExactlyOnceWith(7)
+    }
+  })
   it('uses the native rendered-frame clock and queues fragments without a gap', () => {
     const t=setup(); t.player.schedule(1,pcm,22050,{last:true})
     t.clock={session:nativeAudio().session,epoch:t.player.epoch,playedSeconds:.25}

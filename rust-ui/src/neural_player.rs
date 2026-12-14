@@ -233,7 +233,10 @@ pub fn native_event(p:JsValue,event:JsValue,audio:JsValue)->R<()>{
  if kind==st("start")&&!t(&read(&wire,"started")?){
   set(&wire,"started",&JsValue::TRUE)?;
   if !t(&read(&unit,"started")?){set(&unit,"started",&JsValue::TRUE)?;method(&p,"onStart",&[&read(&wire,"id")?])?;}
+  // onStart can synchronously stop or replace this very same numeric id.
+  // Never send the old page offset to the new reading session.
   let mark=read(&wire,"mark")?;
+  if Number::is_integer(&mark)&&method(&wires,"get",&[&read(&detail,"unit")?])?!=wire{return Ok(());}
   if Number::is_integer(&mark){method(&p,"onMark",&[&read(&wire,"id")?,&mark])?;}
  }
  if kind==st("done")&&t(&read(&unit,"started")?)&&!t(&read(&unit,"ended")?){
@@ -287,7 +290,8 @@ pub fn native_schedule(p:JsValue,id:JsValue,pcm:JsValue,sample_rate:JsValue,opti
  for (part,(begin,marker)) in valid.iter().enumerate(){
   let stop=valid.get(part+1).map_or(length as f64,|item|item.0);
   let current=read(&p,"units")?;
-  if !t(&method(&current,"has",&[&id])?)||read(&p,"session")?!=read(&state,"session")?{break;}
+  // A synchronous receipt may have replaced the unit inside the same session.
+  if method(&current,"get",&[&id])?!=unit||read(&p,"session")?!=read(&state,"session")?{break;}
   let sequence=jmax(num(&read(&p,"wireSequence")?)+1.0,num(&id));set(&p,"wireSequence",&n(sequence))?;
   let wire=Object::new();set(&wire,"id",&id)?;set(&wire,"mark",&if marker.is_undefined(){JsValue::UNDEFINED}else{read(marker,"offset")?})?;
   set(&wire,"final",&truth(t(&last)&&part+1==valid.len()))?;

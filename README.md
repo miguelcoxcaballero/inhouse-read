@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.40 — Reinicio de la lectura en voz alta
+
+Al detener o reiniciar una frase desde el aviso de inicio de audio de Android, se descartan el resaltado y el audio pendientes de la frase anterior aunque se reutilice su número.
+
 ## 1.9.39 — Portada y privacidad del widget
 
 Al ocultar el libro, el lector pide retirarlo sin esperar a la carga de la portada. Si falla la comunicación con Android, vuelve a intentarlo en la siguiente actualización.

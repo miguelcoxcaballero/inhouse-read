@@ -110,15 +110,17 @@ describe('the Rust cloud ports leave nothing behind', () => {
     const live = new Set()
     const listeners = new Set()
     const chunk = btoa('hello')
-    let imported = 0
+    let imported = 0, acknowledged = 0, errors = 0
+    const rounds = 200
     await steady(async () => {
       const host = {
         bridge: {
           pending: () => JSON.stringify([{ id: 'one', size: 5, name: 'one.pdf', mimeType: 'application/pdf' }]),
           readChunk: () => chunk,
-          acknowledge: () => {}
+          acknowledge: id => { if (id === 'one') acknowledged++ }
         },
-        onFile: async () => { imported++ }, onError: () => {}, onActivity: () => {}, canImport: () => true, pollMs: 1000,
+        decodeChunk: data => Uint8Array.from(atob(data), char => char.charCodeAt(0)),
+        onFile: async file => { if (file.size === 5 && file.name === 'one.pdf') imported++ }, onError: () => { errors++ }, onActivity: () => {}, canImport: () => true, pollMs: 1000,
         hidden: () => false, yieldTask: () => Promise.resolve(),
         interval: callback => { live.add(callback); return callback },
         clearInterval: callback => { live.delete(callback) },
@@ -128,8 +130,10 @@ describe('the Rust cloud ports leave nothing behind', () => {
       await tick(); await tick()
       importer.stop()
       importer.free()
-    })
-    expect(imported).toBeGreaterThan(0)
+    }, { rounds })
+    expect(errors).toBe(0)
+    expect(imported).toBe(2 * rounds)
+    expect(acknowledged).toBe(imported)
     expect(live.size).toBe(0)
     expect(listeners.size).toBe(0)
   })
