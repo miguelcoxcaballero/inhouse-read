@@ -118,6 +118,41 @@ describe('shelf presentation and synchronous projection scheduling',() => {
     shelf.setMode('isometric',{animate:false});shelf.flush();drain();await Promise.resolve();drain()
   }
 
+  it.each(['release','complete','timeout','hidden'])('draws the latest pinch once with the GPU busy until %s',async end=>{
+    await setupZoomBooks()
+    vi.stubGlobal('innerWidth',390)
+    vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+    const gl={SYNC_GPU_COMMANDS_COMPLETE:1,TIMEOUT_EXPIRED:2,
+      fenceSync:vi.fn(()=>({})),clientWaitSync:vi.fn(()=>2),deleteSync:vi.fn()}
+    gpu.renderer.isWebGLRenderer=true
+    gpu.renderer.getContext=()=>gl
+    try {
+      const zoomTo=zoom=>shelf.setInspectionView({zoom,panX:0,panY:0},{moving:true,renderNow:true})
+      shelf.beginInspectionGesture()
+      zoomTo(1.35)
+      const first=renders()
+      zoomTo(1.7)
+      zoomTo(2)
+      expect(shelf.getInspectionZoom()).toBe(2)
+      expect(renders()).toBe(first)
+      expect(gl.clientWaitSync).toHaveBeenCalledWith(gl.fenceSync.mock.results[0].value,0,0)
+      if(end==='complete') gl.clientWaitSync.mockReturnValue(3)
+      if(end==='hidden'){
+        shelf.setPresentationActive(false)
+        drain()
+        expect(renders()).toBe(first)
+        expect(gl.deleteSync).toHaveBeenCalledTimes(1)
+        shelf.setPresentationActive(true)
+      }
+      if(end==='release') shelf.setInspectionView({zoom:2,panX:0,panY:0},{renderNow:true})
+      drain()
+      expect(renders()).toBe(first+1)
+      expect(shelf.canvas.dataset.inspectionZoom).toBe('2.0000')
+      expect(gl.deleteSync).toHaveBeenCalledTimes(1)
+      if(end==='release') expect(shelf.canvas.dataset.inspectionMoving).toBe('false')
+    } finally {delete gpu.renderer.getContext;delete gpu.renderer.isWebGLRenderer;vi.useRealTimers()}
+  })
+
   it.each([false,true])('interrupts zoom promotion before and between models, cached pan %s',async cached=>{
     // The reduced buffer must force a new native paint. A full buffer can
     // instead be panned by the compositor without repainting.

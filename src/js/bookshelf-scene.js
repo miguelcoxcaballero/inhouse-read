@@ -1132,6 +1132,28 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     uploadFence.gl.deleteSync(uploadFence.sync);
     uploadFence = null;
   }
+  // Bound outstanding pinch renders. Keep accepting new camera targets
+  // while the previous native frame is on the GPU. Never wait on the CPU.
+  let pinchFence = null, pinchFrame = 0;
+  function clearPinch() {
+    if (pinchFrame) cancelAnimationFrame(pinchFrame);
+    pinchFrame = 0;
+    if (pinchFence) pinchFence.gl.deleteSync(pinchFence.sync);
+    pinchFence = null;
+  }
+  function pacePinch() {
+    const fence = pinchFence;
+    if (!fence || ++fence.polls > 4 ||
+        fence.gl.clientWaitSync(fence.sync, 0, 0) !== fence.gl.TIMEOUT_EXPIRED) return false;
+    if (!pinchFrame) pinchFrame = requestAnimationFrame(() => {
+      pinchFrame = 0;
+      if (!pacePinch()) {
+        clearPinch();
+        drawNow();
+      }
+    });
+    return true;
+  }
   function cancelInspectionWork() {
     releaseUploadFence();
     resumeUpload = false;
@@ -2248,6 +2270,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
   }
 
   function draw(now = performance.now(), force = false, rebaseInspection = false, settledPose = null) {
+    clearPinch();
     pointerHit = null;
     retainedProjection = false;
     // A frame nobody scheduled follows an event (a layout, a return, a drop, a flush).
@@ -2682,7 +2705,8 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     if (disposed) return;
     if (!canPresent()) {
       bookGravity.pause();
-      if (raf || hasOngoingMotion() || settleTimer || preparationTimer || uploadFence) drawPending = true;
+      if (raf || pinchFrame || hasOngoingMotion() || settleTimer || preparationTimer || uploadFence) drawPending = true;
+      clearPinch();
       cancelInspectionWork();
       releaseUnusedNativeRoomFrames();
       if (raf) cancelAnimationFrame(raf);
@@ -2886,10 +2910,15 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     getInspectionView,
     setInspectionView(view,{moving=false,renderNow=false}={}) {
       if (disposed || !sceneView.canInspect()) return getInspectionView();
+      if (!moving) {
+        if (pinchFrame && view.zoom === sceneView.zoom && view.panX === sceneView.panX &&
+            view.panY === sceneView.panY) drawNow(undefined,true);
+        else clearPinch();
+      }
       const previousZoom = sceneView.zoom, wasMoving = sceneView.moving;
       cancelInspectionWork();
       const changed = sceneView.setInspection(view.zoom, view.panX, view.panY, Boolean(moving));
-      if (pageSuspended || document.visibilityState === 'hidden') { drawPending = true; return getInspectionView(); }
+      if (pageSuspended || document.visibilityState === 'hidden') { clearPinch(); drawPending = true; return getInspectionView(); }
       if (wasMoving && !moving && !changed && renderNow && previousZoom > 1 && batchQuality &&
           usesScreenDensity() && !raf && !drawPending && !inspectionSnapshotVisible &&
           bookEntries.some(entry => entry.kind !== 'lamp')) {
@@ -2906,6 +2935,12 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
         },inspectionSettleMs);
         return getInspectionView();
       }
+      const pinch = renderNow && moving && sceneView.zoom > previousZoom && usesScreenDensity();
+      if (pinch && pinchFence && !drawPending && !raf && pacePinch()) {
+        shelfSnapshotDirty = true;
+        return getInspectionView();
+      }
+      clearPinch();
       if (sceneView.moving && paintInspectionSnapshot()) {
         stopFrame();
         // Keep the gesture anchored to the same bounds as positionNativeRoom.
@@ -2923,6 +2958,11 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
         draw(performance.now(),false,false,'snapshot');
       } else if (renderNow) { drawNow(undefined, moving && previousZoom > 1 && sceneView.zoom === previousZoom); }
       else invalidate(false);
+      if (pinch && !drawPending && !raf) {
+        const gl = renderer.getContext?.();
+        const sync = gl?.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+        if (sync) pinchFence = {gl,sync,polls:0};
+      }
       return getInspectionView();
     },
     zoomTo(value,clientX,clientY) {
@@ -3282,6 +3322,7 @@ export function createBookshelfScene({ stage, scroller, entries, rows, width, he
     dispose() {
       stage.style.top = originalTop;
       if (!disposed) { projectionFrame.free(); entryFrame.free(); sceneMotionFrame.native.free(); foliageFrame.free(); gravityFrame.free(); bookGravity.free(); roomMotion.free(); roomTransition.free(); clearTimeout(motionExpiry); }
+      clearPinch();
       disposed = true; modalDeferredEntry = inactiveModalEntry = null;
       cancelAnimationFrame(raf); mutations.disconnect(); themeChanges.disconnect(); returnObserver?.disconnect();
       inspectionEntryUpdates.clear();

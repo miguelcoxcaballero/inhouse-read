@@ -1,5 +1,9 @@
 # inhouse read
 
+## 1.9.52 — Continuar el arrastre tras ampliar
+
+Cuando la gráfica sigue dibujando la estantería, el zoom recoge el último movimiento de los dedos y evita acumular dibujos intermedios. Al soltar, prepara también el espacio alrededor para que puedas seguir arrastrando a resolución de pantalla.
+
 ## 1.9.51 — Recuperación de páginas y vuelta al estante
 
 Si falla el cambio de página de un PDF, se mantiene la página que estabas leyendo y puedes volver a intentarlo. Al cerrar un libro abierto desde Android, la estantería evita redibujar la sala detrás de la página.

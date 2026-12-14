@@ -949,3 +949,40 @@ Se actualizó expresamente el modelo de referencia diferencial para representar 
 Pasaron 123 pruebas en 11 archivos de escena, incluidas la liberación por cancelación y la restauración del hueco. En Chromium pasaron los cuatro recorridos de importación y vuelta sin reintentos. Las dos primeras páginas con análisis retenido aparecieron en 1428 y 1197 ms. El cierre lógico tardó 19 240 y 19 017 ms respectivamente. En otra prueba móvil a DPR 3 se inyectó el fallo de lienzo dos veces, al avanzar con el botón y con el borde. En ambos casos se conservó el lienzo original, se mostró el aviso, se liberó el destino y el siguiente toque avanzó una página sin errores sin gestionar.
 
 La web pública queda pendiente de despliegue y verificación. Las diez evaluaciones integrales, la media y el percentil de presentación en una pantalla física de 120 Hz siguen NV. No se ha probado un móvil físico ni se ha publicado APK.
+
+### Comprobación pública de 1.9.51
+
+Pasaron el despliegue 49216935591 y la verificación de la web. En el trabajo 151409433700 el PDF importado en frío apareció en 685 y 627 ms. El intervalo del clic al final del cierre fue de 11 480 y 10 744 ms. Vitest 151409433887 registró 9683 pruebas superadas y 6 omitidas en GitHub. La suite general de navegador sigue en curso.
+
+En perfiles nuevos de la web pública se comprobó la apertura y el cierre del PDF claro y del EPUB oscuro. Se observaron 304 y 312 muestras de vídeo respectivamente. El evaluador de destellos del EPUB no detectó ninguna transición clara tras ver el fondo oscuro.
+
+## 1.9.52 · Evitar la cola de ampliaciones al soltar los dedos
+
+### Por qué seguía bloqueándose
+
+En la prueba de 1.9.50, el último toque tardó 47 ms en ser atendido una vez recibido. El tiempo de ida y vuelta de la automatización fue de 20 866 ms. El registro de eventos muestra casi toda la espera antes de recibir el toque. La escena había solicitado imágenes completas para las tres escalas sucesivas y otro dibujo para desplazar la cámara. El coste de la cola de GPU quedaba fuera de la medición del manejador de entrada.
+
+La cámara acepta cada objetivo. Durante la ampliación, si la GPU todavía procesa el dibujo anterior, se conserva la última posición solicitada y se consulta la finalización sin bloquear. Se limitan las consultas para evitar la espera indefinida. Un cambio de sala puede forzar un dibujo inmediato. Al soltar los dedos con una posición ya calculada pendiente se dibuja esa posición con margen nativo, de modo que el primer desplazamiento pueda utilizar los píxeles ya preparados. La ocultación conserva la necesidad de pintar y libera la espera GPU. Se conserva el requisito de densidad nativa en todas las imágenes presentadas.
+
+### Perfil de liberación
+
+Se repitió el comando de 1.9.50 con PERF_GPU_IDLE, PERF_REVERSE y PERF_PICK activados, 12 libros, DPR 3 y CPU limitada 4×. Se separan las marcas de dibujo durante el gesto de las de preparación de texturas para enviar los dos últimos toques en la misma fase. El contador de sala es la diferencia entre el final y el inicio de cada traza.
+
+| Compilación local | Dibujos de sala | Primer desplazamiento desde el segundo toque | Último toque, ida y vuelta | Tarea larga máxima |
+| --- | ---: | ---: | ---: | ---: |
+| 1.9.50 | 5 | 100 ms | 20 866 ms | 673 ms |
+| Prototipo sin margen al soltar | 4 | 207 ms | 18 201 ms | 777 ms |
+| Con margen | 3 | 27 ms | 12 058 ms | 752 ms |
+| Con margen y reanudación al volver a primer plano | 3 | 23 ms | 10 334 ms | 658 ms |
+
+Las cuatro capturas finales coinciden píxel a píxel. Todas las muestras del lienzo conservaron 1170 × 2349. En la última fila, levantar el dedo tras invertir el gesto hasta la señal de reposo tardó 62 ms frente a 56 ms en la base. El último toque una vez recibido tardó 54 ms frente a 47 ms. Una ejecución por variante en SwiftShader no permite estimar percentiles ni atribuir toda la diferencia a la aplicación. Persisten tareas largas y una espera grave antes de entregar el último toque.
+
+### Pruebas de la escena
+
+Pasaron las 321 pruebas de 28 archivos, entre ellas 45 sesiones y controles de equivalencia y cuatro casos de GPU ocupada que terminan al levantar los dedos, recibir la señal, alcanzar el límite de consultas u ocultar la sala. En Chromium pasaron los siete recorridos de zoom y el de dos sesiones que mueven a la vez libros distintos. Cada sesión mostró el movimiento remoto mientras su propio libro seguía en arrastre. Se simuló Drive y se bloquearon los service workers en esa prueba. La compilación pública local generó 115 archivos de caché inicial con identificador 1e23cc9b2af4.
+
+En la web pública 1.9.51, el mismo perfil con toque final tardó 75 ms en mostrar la posición en el DOM y 22 281 ms en completar el envío del último toque. La captura coincidió con la base 1.9.50.
+
+En el paquete final local 1.9.52 se midieron 26 ms hasta el desplazamiento, 21 ms hasta la señal de reposo tras invertir, 37 ms dentro de la página al pulsar y 10 307 ms de ida y vuelta del último toque. La tarea más larga fue de 702 ms. Se registraron una marca de ampliación y cuatro consultas sin espera. El contador de dibujos de sala avanzó de 12 a 15. La variación previa al gesto (12 dibujos en esta ejecución frente a uno en otra) queda pendiente de diagnóstico. La captura de 1170 × 2532 difirió de la web anterior en un píxel, con diferencia máxima de 1/255. El lienzo conservó 1170 × 2349.
+
+Las diez evaluaciones globales y la media siguen NV. No hay medición de presentación física a 120 Hz ni de energía. No se publicó APK.

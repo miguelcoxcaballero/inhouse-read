@@ -297,11 +297,17 @@ test('pinch release and immediate second gesture',async({page},testInfo)=>{
   const cdp=await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate',{rate:THROTTLE});
   const data=await scene.evaluate(canvas=>{
-    const report=window.releaseReport={trace:[],tasks:[],checks:0,fences:0};
+    const report=window.releaseReport={trace:[],tasks:[],checks:0,fences:0,pinchChecks:0,pinchFences:0};
     const gl=WebGL2RenderingContext.prototype;
     for (const [method,counter] of [['clientWaitSync','checks'],['fenceSync','fences']]) {
       const original=gl[method];
-      gl[method]=function(...args) {report[counter]++;return original.apply(this,args)};
+      // A pinch fence protects a moving frame. The reverse and pick probes
+      // must still wait for the later, stationary texture-upload fences.
+      const movingCounter=counter==='checks'?'pinchChecks':'pinchFences';
+      gl[method]=function(...args) {
+        report[canvas.dataset.inspectionMoving==='true'?movingCounter:counter]++;
+        return original.apply(this,args);
+      };
     }
     const log=type=>{
       const d=canvas.dataset;
